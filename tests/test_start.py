@@ -109,3 +109,12 @@ def test_questions_not_to_be_asked_again_follow_the_account(rw):
     assert body["quiet"] == ["jpeg", "move"] and body["pins"] == []
     assert rw.get("/api/me/prefs").json()["quiet"] == ["jpeg", "move"]
     assert rw.put("/api/me/prefs", json={"quiet": []}).json()["quiet"] == []
+
+
+def test_the_filters_of_the_overview_hold_on_the_start_page(admin):
+    kinds = {item["kind"] for item in admin.get("/api/start", params={"kind": "video"}).json()["recent"]}
+    assert kinds <= {"video"}
+    assert {item["kind"] for item in admin.get("/api/start", params={"kind": "image"}).json()["recent"]} == {"image"}
+    everything = admin.get("/api/start").json()["recent"]
+    placed = admin.get("/api/start", params={"no_place": "true"}).json()["recent"]
+    assert 0 < len(placed) < len(everything)

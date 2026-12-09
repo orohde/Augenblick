@@ -258,6 +258,21 @@ body {
 .busy { width: min(24rem, calc(100vw - 2rem)); }
 .busy p { margin: 0.5rem 0 0; font-variant-numeric: tabular-nums; }
 .batch h3 { margin: 0 0 0.5rem; }
+.later {
+  position: fixed; right: 1rem; bottom: 1rem; z-index: 65; width: min(22rem, calc(100vw - 2rem)); padding: 0.75rem 1rem;
+  color: var(--sapTextColor, #1d2d3e); background: var(--sapGroup_ContentBackground, #fff);
+  border-radius: var(--sapElement_BorderCornerRadius, 0.75rem); box-shadow: 0 0.5rem 2rem rgba(0, 0, 0, 0.35);
+}
+.later h3 { margin: 0 0 0.4rem; }
+.later ul { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow-y: auto; }
+.later li { display: grid; grid-template-columns: 1fr auto; gap: 0.15rem 0.5rem; align-items: center; padding: 0.35rem 0; }
+.later li + li { border-top: 1px solid var(--sapGroup_ContentBorderColor, #d9d9d9); }
+.later__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.later__state { grid-column: 1 / -1; font-variant-numeric: tabular-nums; color: var(--sapContent_LabelColor, #556b82); }
+.later .job-bar { grid-column: 1 / -1; }
+.later li.is-bad .later__state { color: var(--sapNegativeTextColor, #aa0808); }
+.later__close { all: unset; cursor: pointer; padding: 0 0.35rem; font-size: 1.1rem; line-height: 1; border-radius: 0.25rem; }
+.later__close:focus-visible { outline: 2px solid var(--sapContent_FocusColor, #0032a5); }
 .batch fieldset { border: 0; padding: 0; margin: 0.75rem 0 0; display: flex; flex-wrap: wrap; gap: 0.4rem 0.5rem; align-items: center; }
 .batch legend { padding: 0; margin-bottom: 0.25rem; color: var(--sapContent_LabelColor, #556b82); }
 .batch .fd-input { width: auto; flex: 1 1 9rem; min-width: 0; }

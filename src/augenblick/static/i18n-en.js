@@ -1085,5 +1085,17 @@ I18N.en = {
   "Neuer Ort für {0}, mit dem Bereich vorne (z. B. Familie/Reisen/2026). Alles darin zieht mit:": "New place for {0}, with the area in front (e.g. Family/Travel/2026). Everything in it moves along:",
   "Neuer Unterordner in {0}:": "New subfolder in {0}:",
   "Umbenennen …": "Rename …",
-  "Verschieben …": "Move …"
+  "Verschieben …": "Move …",
+  "Die Datei wurde währenddessen geändert. Bitte noch einmal versuchen.": "The file was changed in the meantime. Please try again.",
+  "Die Kopie stimmte nicht mit der Datei überein; die Datei liegt unverändert am alten Platz.": "The copy did not match the file; the file is still in its old place, unchanged.",
+  "Eine große Datei wird im Hintergrund übertragen.": "One large file is being transferred in the background.",
+  "Im Hintergrund": "In the background",
+  "Kopie wird geprüft … {0} %": "Checking the copy … {0}%",
+  "Nicht übertragen: {0}": "Not transferred: {0}",
+  "liegt jetzt in {0}": "is now in {0}",
+  "wartet": "waiting",
+  "wird abgelegt …": "being put in place …",
+  "wird kopiert … {0} %": "copying … {0}%",
+  "wird vorbereitet …": "preparing …",
+  "{0} große Dateien werden im Hintergrund übertragen.": "{0} large files are being transferred in the background."
 };

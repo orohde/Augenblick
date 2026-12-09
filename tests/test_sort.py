@@ -199,6 +199,99 @@ def test_move_across_disks_copies_checks_and_only_then_removes(rw, monkeypatch):
     assert [p.name for p in (rw.photos / "Familie").iterdir() if p.name.startswith(".augenblick-")] == []
 
 
+def other_disk(rw, monkeypatch):
+    """Make the inbox look as if it lay on another disk than the library."""
+    import errno, os
+    import augenblick.app
+    real = os.rename
+
+    def rename(src, dst):
+        if "Eingang" in str(src) and "Familie" in str(dst):
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+        return real(src, dst)
+
+    monkeypatch.setattr(os, "rename", rename)
+    monkeypatch.setattr(rw.app.state.sorter, "far", lambda path, folder: path.split("/")[0] != folder.split("/")[0])
+    monkeypatch.setattr(augenblick.app, "HEAVY", 1)
+
+
+def test_a_big_file_for_another_disk_goes_in_the_background(rw, monkeypatch):
+    rw.post("/api/areas", json={"name": "Eingang"})
+    data = make_jpeg(rw.photos / "Eingang/a.jpg", color=(70, 50, 60)).read_bytes()
+    make_jpeg(rw.photos / "Eingang/b.jpg", color=(10, 50, 60))
+    rw.app.state.index.scan()
+    other_disk(rw, monkeypatch)
+    key = next(k for k in keys_in(rw, "Eingang") if rw.get(f"/api/photos/{k}").json()["name"] == "a.jpg")
+    result = rw.post("/api/move", json={"keys": [key], "area": "Familie"}).json()[0]
+    assert result["ok"] and result["photo"]["queued"] and (rw.photos / "Eingang/a.jpg").is_file()
+    assert rw.post("/api/move", json={"keys": [key], "area": "Familie"}).json()[0]["photo"]["queued"]     # not taken twice
+    line = rw.get("/api/later").json()
+    assert [(i["name"], i["state"], i["target"]) for i in line] == [("a.jpg", "waiting", "Familie")]
+    steps = []
+    real = rw.app.state.sorter.prepare
+    monkeypatch.setattr(rw.app.state.sorter, "prepare", lambda path, folder, tell: real(path, folder, lambda d, t: (steps.append((d, t)), tell(d, t))))
+    assert rw.app.state.later.step() and not rw.app.state.later.step()
+    assert steps[-1] == (2 * len(data), 2 * len(data))        # copied and compared
+    assert (rw.photos / "Familie/a.jpg").read_bytes() == data and not (rw.photos / "Eingang/a.jpg").exists()
+    assert [p.name for p in (rw.photos / "Familie").iterdir() if p.name.startswith(".augenblick-")] == []
+    assert rw.get(f"/api/photos/{key}").json()["area"] == "Familie"
+    [done] = rw.get("/api/later").json()
+    assert done["state"] == "done" and done["done"] == done["total"] == 2 * len(data)
+    assert rw.delete(f"/api/later/{done['id']}").json()["ok"] and rw.get("/api/later").json() == []
+    assert rw.get("/api/journal").json()[0]["action"] == "move"
+
+
+def test_two_volumes_of_one_file_system_count_as_two_disks(rw, monkeypatch, tmp_path):
+    """What a container gets as two volumes of the same share carries the same device number –
+    and still renaming from one into the other is refused. The mount table tells them apart."""
+    import augenblick.sort as sort
+    table = tmp_path / "mountinfo"
+    root = rw.photos.resolve()
+    table.write_text(f"1 0 0:47 / / rw - overlay overlay rw\n"
+                     f"2 1 0:47 /Augenblick {root} rw - fuse.shfs shfs rw\n"
+                     f"3 2 0:47 /Foto\\040eingang {root}/Ein\\040gang rw - fuse.shfs shfs rw\n")
+    points = sort.mount_points(str(table))
+    assert points == ["/", str(root), f"{root}/Ein gang"]
+    assert sort.mount_of(root / "Ein gang/a.mp4", points) == f"{root}/Ein gang"
+    assert sort.mount_of(root / "Ein gang2/a.mp4", points) == str(root)
+    assert sort.mount_points(str(tmp_path / "nothing")) == []
+    (rw.photos / "Ein gang").mkdir()
+    make_jpeg(rw.photos / "Ein gang/a.jpg")
+    monkeypatch.setattr(sort, "mount_points", lambda: points)
+    assert rw.app.state.sorter.far("Ein gang/a.jpg", "Familie")
+    assert not rw.app.state.sorter.far("Familie/x.jpg", "Familie")
+
+
+def test_a_file_changed_while_it_is_carried_stays_where_it_is(rw, monkeypatch):
+    rw.post("/api/areas", json={"name": "Eingang"})
+    make_jpeg(rw.photos / "Eingang/a.jpg", color=(70, 50, 60))
+    rw.app.state.index.scan()
+    other_disk(rw, monkeypatch)
+    key = keys_in(rw, "Eingang").pop()
+    assert rw.post("/api/move", json={"keys": [key], "area": "Familie"}).json()[0]["photo"]["queued"]
+    real = rw.app.state.sorter.prepare
+
+    def meddle(path, folder, tell):
+        def and_touch(done, total):
+            if done == total:
+                with (rw.photos / path).open("ab") as handle:
+                    handle.write(b"x")
+            tell(done, total)
+        return real(path, folder, and_touch)
+
+    monkeypatch.setattr(rw.app.state.sorter, "prepare", meddle)
+    assert rw.app.state.later.step()
+    [failed] = rw.get("/api/later").json()
+    assert failed["state"] == "failed" and "changed" in failed["error"]
+    assert (rw.photos / "Eingang/a.jpg").is_file() and not (rw.photos / "Familie/a.jpg").exists()
+    assert [p.name for p in (rw.photos / "Familie").iterdir() if p.name.startswith(".augenblick-")] == []
+    # only the one who asked sees it
+    rw.post("/api/users", json={"name": "greta", "password": PASSWORD, "areas": {"Eingang": "write", "Familie": "write"}})
+    greta = browser(rw.app)
+    assert greta.post("/api/login", json={"username": "greta", "password": PASSWORD}).status_code == 200
+    assert greta.get("/api/later").json() == []
+
+
 def test_folders_are_made_shown_and_filled(rw):
     assert rw.post("/api/areas", json={"name": "Bildschirmfotos"}).status_code == 201
     for bad in ("Bildschirmfotos", "Bildschirmfotos/../Familie/x", "Bildschirmfotos/.versteckt", "Nirgends/a", "Bildschirmfotos/a:b"):

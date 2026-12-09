@@ -1085,5 +1085,17 @@ I18N.it = {
   "Neuer Ort für {0}, mit dem Bereich vorne (z. B. Familie/Reisen/2026). Alles darin zieht mit:": "Nuova posizione per {0}, con l’area davanti (es. Famiglia/Viaggi/2026). Tutto il contenuto la segue:",
   "Neuer Unterordner in {0}:": "Nuova sottocartella in {0}:",
   "Umbenennen …": "Rinomina …",
-  "Verschieben …": "Sposta …"
+  "Verschieben …": "Sposta …",
+  "Die Datei wurde währenddessen geändert. Bitte noch einmal versuchen.": "Il file è stato modificato nel frattempo. Riprova.",
+  "Die Kopie stimmte nicht mit der Datei überein; die Datei liegt unverändert am alten Platz.": "La copia non corrispondeva al file; il file è rimasto invariato nella posizione precedente.",
+  "Eine große Datei wird im Hintergrund übertragen.": "Un file di grandi dimensioni viene trasferito in background.",
+  "Im Hintergrund": "In background",
+  "Kopie wird geprüft … {0} %": "Verifica della copia … {0}%",
+  "Nicht übertragen: {0}": "Non trasferito: {0}",
+  "liegt jetzt in {0}": "ora si trova in {0}",
+  "wartet": "in attesa",
+  "wird abgelegt …": "collocazione in corso …",
+  "wird kopiert … {0} %": "copia in corso … {0}%",
+  "wird vorbereitet …": "preparazione …",
+  "{0} große Dateien werden im Hintergrund übertragen.": "{0} file di grandi dimensioni vengono trasferiti in background."
 };

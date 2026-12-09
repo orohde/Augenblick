@@ -217,6 +217,7 @@ async function start() {
   loadFaceSearch();
   await Promise.all([loadTree(), loadCameras(), loadPlaceNames(), reload()]);
   pollStatus();
+  watchLater();
   loadUpdate();
 }
 
@@ -435,7 +436,7 @@ async function renderStart() {
   $('grid-count').textContent = '';
   $('years').hidden = true;
   let data;
-  try { data = await api('start?areas=' + encodeURIComponent(areaQuery())); } catch { return; }
+  try { data = await api('start?' + query()); } catch { return; }      // the filters above hold here too
   if (generation !== State.generation || !State.start) return;
   Start.recent = data.recent;
   $('start-recent').replaceChildren(...data.recent.map(tile));
@@ -456,6 +457,12 @@ async function renderStart() {
 $('start-recent').addEventListener('click', (event) => {
   const button = event.target.closest('.tile');
   if (button) openViewer(button.dataset.key, null, Start.recent);
+});
+$('start-recent').addEventListener('contextmenu', (event) => {
+  const button = event.target.closest('.tile');
+  if (!button) return;
+  event.preventDefault();
+  tileMenu(button, event.clientX, event.clientY, Start.recent);
 });
 $('start-show').addEventListener('click', () => openShow(async () => Start.recent));
 
@@ -670,7 +677,7 @@ function treeMenu(node, x, y) {
 
 // A photo: what the bar below offers, right where the mouse is. A right-click on a photo that is not
 // chosen chooses it alone – as a file manager does.
-function tileMenu(button, x, y) {
+function tileMenu(button, x, y, list = null) {
   const key = button.dataset.key;
   const may = State.me.write.length > 0;
   const act = (run) => () => {
@@ -682,7 +689,7 @@ function tileMenu(button, x, y) {
   const n = State.selected.has(key) ? State.selected.size : 1;
   const many = n > 1 ? t(' ({0} Bilder)', [number(n)]) : '';
   showMenu(x, y, [
-    [t('Öffnen'), () => openViewer(key, button.closest('.month').dataset.month)],
+    [t('Öffnen'), () => (list ? openViewer(key, null, list) : openViewer(key, button.closest('.month').dataset.month))],
     [t('Original laden'), () => { el('a', { href: `api/photos/${key}/file?download=true`, download: '' }).click(); }],
     [t('Teilen …') + many, () => openShare(State.selected.has(key) ? [...State.selected] : [key])],
     may ? '-' : null,
@@ -2719,6 +2726,8 @@ const PROBLEMS = [
   ['a rule needs a folder', t('Jede Regel braucht einen Ordner, für den sie gilt.')],
   ['two rules for the same folder', t('Für einen Ordner gibt es zwei Regeln.')],
   ['the place is taken', t('Am alten Platz liegt inzwischen etwas anderes.')],
+  ['the file has changed since', t('Die Datei wurde währenddessen geändert. Bitte noch einmal versuchen.')],
+  ['the copy differs from the file', t('Die Kopie stimmte nicht mit der Datei überein; die Datei liegt unverändert am alten Platz.')],
   ['photos stay inside their area', t('Bilder bleiben in ihrem Bereich.')],
   ['another job is running', t('Es läuft gerade schon ein längerer Auftrag.')],
   ['choose a folder inside the area', t('Bitte einen Ordner innerhalb eines Bereichs wählen.')],
@@ -3126,7 +3135,7 @@ const randomHex = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) =
 async function runMany(path, payload, tell, verb = t('geändert'), keep = false) {
   const keys = [...State.selected];
   const batch = randomHex();
-  let good = 0; const bad = []; const failed = [];
+  let good = 0; let queued = 0; const bad = []; const failed = [];
   // more than a handful takes a while: say so in the middle of the screen, and keep hands off till it is done
   const busy = keys.length > 10 ? $('busy') : null;
   if (busy) { $('busy-bar').max = keys.length; $('busy-bar').value = 0; busy.showModal(); }
@@ -3138,12 +3147,15 @@ async function runMany(path, payload, tell, verb = t('geändert'), keep = false)
     catch (err) { results = keys.slice(i, i + 10).map((key) => ({ key, ok: false, error: err.message })); }
     for (const result of results) {
       if (!result.ok) { bad.push(result.error); failed.push(result.key); }
+      else if (result.photo && result.photo.queued) queued += 1;       // carried to another disk in the background
       else { good += 1; if (result.photo) adopt(result.photo, result.key); else State.selected.delete(result.key); }
     }
   }
   if (!keep) { State.selected.clear(); for (const key of failed) State.selected.add(key); }
   State.dirty = false;
-  let text = good === 1 ? t('1 Bild {0}.', [verb]) : t('{0} Bilder {1}.', [number(good), verb]);
+  let text = good === 1 ? t('1 Bild {0}.', [verb]) : good || !queued ? t('{0} Bilder {1}.', [number(good), verb]) : '';
+  if (queued) text += (text ? ' ' : '') + (queued === 1 ? t('Eine große Datei wird im Hintergrund übertragen.') : t('{0} große Dateien werden im Hintergrund übertragen.', [number(queued)]));
+  if (queued) watchLater();
   if (bad.length) text += t(' {0} nicht: {1}', [number(bad.length), [...new Set(bad.map(explain))].join(' ')]);
   if (bad.length && !keep) text += t(' Diese bleiben ausgewählt.');
   tell(text, bad.length > 0);
@@ -3153,6 +3165,52 @@ async function runMany(path, payload, tell, verb = t('geändert'), keep = false)
   return bad.length === 0;
 }
 $('busy').addEventListener('cancel', (event) => event.preventDefault());      // Esc does not stop the work, so it must not hide it
+
+// ----------------------------------------------------------------- long hand-overs
+/* A film of many gigabytes that goes to another disk is copied and compared in the background; the server
+   keeps the line. The little box at the bottom says how far each one is, and stays out of the way otherwise. */
+const Later = { timer: null, seen: new Map() };
+function laterState(item) {
+  if (item.state === 'waiting') return t('wartet');
+  if (item.state === 'done') return t('liegt jetzt in {0}', [item.target]);
+  if (item.state === 'failed') return t('Nicht übertragen: {0}', [explain(item.error)]);
+  if (!item.total) return t('wird vorbereitet …');
+  const percent = Math.min(100, Math.floor((item.done / item.total) * 100));
+  return item.done < item.total / 2 ? t('wird kopiert … {0} %', [percent])
+    : item.done < item.total ? t('Kopie wird geprüft … {0} %', [percent]) : t('wird abgelegt …');
+}
+async function watchLater() {
+  clearTimeout(Later.timer);
+  if (!State.me) return;
+  let items;
+  try { items = await api('later', { quiet: true }); } catch { Later.timer = setTimeout(watchLater, 10000); return; }
+  let arrived = false;
+  for (const item of items) {
+    if (item.state === 'done' && Later.seen.get(item.id) !== 'done') arrived = true;
+    Later.seen.set(item.id, item.state);
+  }
+  $('later').hidden = !items.length;
+  $('later-list').replaceChildren(...items.map((item) => {
+    const over = item.state === 'done' || item.state === 'failed';
+    const close = over ? el('button', { class: 'later__close', type: 'button', 'aria-label': t('Schließen'), title: t('Schließen'),
+      onclick: async () => { try { await api(`later/${item.id}`, { method: 'DELETE' }); } catch { /* it goes by itself */ } watchLater(); } }, '×') : null;
+    const bar = el('progress', { class: 'job-bar', max: 100 });
+    if (item.state === 'done') bar.value = 100;
+    else if (item.state === 'running' && item.total) bar.value = (item.done / item.total) * 100;
+    else if (item.state !== 'running') bar.value = 0;        // a running one without numbers yet stays undetermined
+    return el('li', { class: item.state === 'failed' ? 'is-bad' : '' },
+      el('span', { class: 'later__name', title: item.name }, item.name), close,
+      item.state === 'failed' ? null : bar,
+      el('span', { class: 'later__state' }, laterState(item)));
+  }));
+  if (arrived) {        // it has left the inbox: the number on the button and what is on screen follow
+    try { State.areas = await api('areas', { quiet: true }); } catch { /* the next look fixes it */ }
+    if ($('viewer').hidden && !$('view-library').hidden && !State.selected.size) { showInbox(); loadTree(); reload(true); }
+    else { showInbox(); State.dirty = true; }
+  }
+  const active = items.some((item) => item.state === 'waiting' || item.state === 'running');
+  if (items.length) Later.timer = setTimeout(watchLater, active ? 1000 : 10000);
+}
 
 async function turnSelected(degrees) {
   for (const id of ['sel-left', 'sel-right', 'sel-edit']) $(id).disabled = true;
@@ -3321,6 +3379,11 @@ $('v-inbox-take').addEventListener('click', async () => {
     const next = (await neighbour(1)) || (await neighbour(-1));
     const [result] = await api('inbox/accept', { method: 'POST', body: JSON.stringify(body) });
     if (!result.ok) throw new Error(result.error);
+    if (result.photo.queued) {        // big, and bound for another disk: that goes on in the background
+      if (Viewer.key === photo.key) closeViewer();
+      watchLater();
+      return;
+    }
     forget(photo.key);
     State.dirty = true;
     try { State.areas = await api('areas'); showInbox(); } catch { /* the next look fixes the number */ }

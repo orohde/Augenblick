@@ -1085,5 +1085,17 @@ I18N.fr = {
   "Neuer Ort für {0}, mit dem Bereich vorne (z. B. Familie/Reisen/2026). Alles darin zieht mit:": "Nouvel emplacement pour {0}, avec le domaine devant (p. ex. Famille/Voyages/2026). Tout son contenu suit :",
   "Neuer Unterordner in {0}:": "Nouveau sous-dossier dans {0} :",
   "Umbenennen …": "Renommer …",
-  "Verschieben …": "Déplacer …"
+  "Verschieben …": "Déplacer …",
+  "Die Datei wurde währenddessen geändert. Bitte noch einmal versuchen.": "Le fichier a été modifié entre-temps. Veuillez réessayer.",
+  "Die Kopie stimmte nicht mit der Datei überein; die Datei liegt unverändert am alten Platz.": "La copie ne correspondait pas au fichier ; le fichier est resté à son ancien emplacement, inchangé.",
+  "Eine große Datei wird im Hintergrund übertragen.": "Un fichier volumineux est transféré en arrière-plan.",
+  "Im Hintergrund": "En arrière-plan",
+  "Kopie wird geprüft … {0} %": "Vérification de la copie … {0} %",
+  "Nicht übertragen: {0}": "Non transféré : {0}",
+  "liegt jetzt in {0}": "se trouve maintenant dans {0}",
+  "wartet": "en attente",
+  "wird abgelegt …": "mise en place …",
+  "wird kopiert … {0} %": "copie en cours … {0} %",
+  "wird vorbereitet …": "préparation …",
+  "{0} große Dateien werden im Hintergrund übertragen.": "{0} fichiers volumineux sont transférés en arrière-plan."
 };

@@ -546,9 +546,10 @@ class Index:
                  "o": r["orientation"] or 1, **({"s": r["seconds"]} if r["kind"] == "video" else {}),
                  **({"f": 1} if (r["rating"] or 0) >= FAVOURITE else {})} for r in rows]
 
-    def recent(self, areas: list[str], limit: int = 24) -> list[dict]:
-        """The pictures that came in last, newest first – by when they came, not when they were taken."""
-        where, params = self._where(areas)
+    def recent(self, areas: list[str], limit: int = 24, **filters) -> list[dict]:
+        """The pictures that came in last, newest first – by when they came, not when they were taken.
+        The filters of the overview hold here too: who chose "only videos" sees only videos."""
+        where, params = self._where(areas, **filters)
         rows = self._all(
             f"SELECT key, kind, taken, month, width, height, orientation, seconds, rating, city, country, description, ts "
             f"FROM photos JOIN seen ON seen.digest = photos.hash WHERE {where} "

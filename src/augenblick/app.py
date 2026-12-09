@@ -37,6 +37,7 @@ from .geo import Geo, distance_km
 from .immich import Immich, ImmichError, edits_for, plan as immich_plan
 from .index import Index
 from .journal import Journal
+from .later import Later
 from .lang import known as known_lang
 from .proposals import Proposals
 from .sort import MODES, TOKENS, Rules, SortError, Sorter, clean_rules
@@ -435,6 +436,9 @@ class UpdateSwitch(BaseModel):
     on: bool
 
 
+HEAVY = 200 << 20       # from this size on, a file that has to go to another disk is carried in the background
+
+
 def create_app(settings: Settings | None = None, background: bool = True) -> FastAPI:
     settings = settings or load_settings()
 
@@ -446,6 +450,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
             threading.Thread(target=_face_worker, args=(app, stop), daemon=True).start()
             threading.Thread(target=_inbox_worker, args=(app, stop), daemon=True).start()
             threading.Thread(target=app.state.update_check.run, args=(stop,), daemon=True).start()
+            threading.Thread(target=app.state.later.run, args=(stop,), daemon=True).start()
             if not settings.readonly:
                 threading.Thread(target=_decisions_worker, args=(app, stop), daemon=True).start()
                 threading.Thread(target=app.state.resume_stock, daemon=True).start()
@@ -454,6 +459,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
         app.state.wake.set()
         app.state.faces_wake.set()
         app.state.inbox_wake.set()
+        app.state.later._wake.set()
 
     app = FastAPI(
         title="Augenblick!",
@@ -505,6 +511,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
 
     apply_area_options()
     sorter = app.state.sorter = Sorter(settings.photos, index, journal, editor._lock)
+    later = app.state.later = Later()
     if index.planner.rules:
         index.replan()
     memories = app.state.memories = Memories(index, settings.data / "memories.json")
@@ -1016,7 +1023,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
 
     @app.get("/api/start", tags=["photos"])
     def start_page(areas: str | None = Query(None), limit: int = Query(24, ge=1, le=200),
-                   user: User = Depends(current_user)):
+                   chosen_filters: dict = Depends(filters), user: User = Depends(current_user)):
         """What the start page shows: the pictures that came in last, and the albums pinned to it."""
         chosen = pick_areas(user, areas)
         albums = {a["path"]: a for a in index.album_tree(chosen)}
@@ -1026,7 +1033,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
             if album:       # an album nobody can see from here, or one that is gone, is left out
                 pins.append({"path": path, "name": album["name"], "count": album["total"],
                              "cover": index.cover(chosen, album=path)})
-        return {"recent": index.recent(chosen, limit), "pins": pins}
+        return {"recent": index.recent(chosen, limit, **chosen_filters), "pins": pins}
 
     @app.get("/api/sequence", tags=["photos"])
     def sequence(areas: str | None = Query(None), chosen: dict = Depends(filters), user: User = Depends(current_user)):
@@ -1982,7 +1989,36 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
             except SortError as exc:
                 raise EditError(str(exc)) from exc
 
-        return many(move_one, body.keys, user)
+        return many(lambda photo: hand_over(photo, folder, user, move_one), body.keys, user)
+
+    def hand_over(photo: dict, folder: str, user: User, work) -> dict:
+        """Do it right away – unless the file is big and has to be copied to another disk: that takes
+        minutes, so it goes into the line of long hand-overs and the answer says so (`queued`)."""
+        if photo["size"] < HEAVY or not sorter.far(photo["path"], folder):
+            return work(photo)
+
+        def carry(tell) -> None:
+            try:
+                sorter.prepare(photo["path"], folder, tell)         # the long part, nothing else waits for it
+                work(index.by_path(photo["path"]) or photo)
+            except SortError as exc:
+                raise EditError(str(exc)) from exc
+            finally:
+                sorter.forget(photo["path"])
+
+        later.add(photo["key"], photo["name"], photo["size"], user.name, folder, carry)
+        return {**photo, "queued": True}
+
+    @app.get("/api/later", tags=["sorting"])
+    def later_list(user: User = Depends(current_user)):
+        """The long hand-overs of the one who asks: waiting, running (with how far, in bytes – copying
+        and comparing each count once), just done, or failed."""
+        return later.mine(user.name)
+
+    @app.delete("/api/later/{ident}", tags=["sorting"])
+    def later_seen(ident: str, user: User = Depends(current_user)):
+        """Take a finished or failed hand-over off the list."""
+        return {"ok": later.seen(user.name, ident)}
 
     @app.post("/api/sort", tags=["sorting"])
     def sort_many(body: Many, user: User = Depends(current_user)):
@@ -2428,7 +2464,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
             proposals.drop(photo["path"])
             return moved
 
-        return many(accept_one, body.keys, user)
+        return many(lambda photo: hand_over(photo, folder, user, accept_one), body.keys, user)
 
     # ------------------------------------------------------------- trash
 

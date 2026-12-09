@@ -17,7 +17,7 @@ def service():
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
             calls.append(self.path)
-            body = json.dumps({"app": "augenblick", "version": "2026.12.01", "url": "https://example.org/r",
+            body = json.dumps({"app": "augenblick", "version": "2099.12.01", "url": "https://example.org/r",
                                "notizen": "Neu", "datum": "2026-12-01"}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -46,7 +46,7 @@ def test_check_sends_only_app_version_kind(tmp_path, service):
     uc = UpdateCheck("augenblick", "2026.11.72", tmp_path, kind="docker", service=url)
     info = uc.check()
     assert calls == ["/v1/augenblick?v=2026.11.72&art=docker"]
-    assert info["newer"] and info["latest"] == "2026.12.01" and info["notes"] == "Neu"
+    assert info["newer"] and info["latest"] == "2099.12.01" and info["notes"] == "Neu"
     assert info["checked"] and not info["error"]
 
 
@@ -87,7 +87,7 @@ def test_api(app, admin, greta, service):
     assert greta.get("/api/update").json() == {"installed": app.state.update_check.version}
     assert greta.post("/api/update/check").status_code == 403
     info = admin.post("/api/update/check").json()
-    assert info["newer"] and info["latest"] == "2026.12.01" and len(calls) == 1
+    assert info["newer"] and info["latest"] == "2099.12.01" and len(calls) == 1
     assert admin.put("/api/update", json={"on": False}).json()["on"] is False
     assert admin.post("/api/update/check").status_code == 409
     assert admin.get("/api/update").json()["on"] is False

@@ -104,6 +104,19 @@ def test_without_taking_over_the_picture_only_moves(box):
     assert done[0]["ok"] and done[0]["photo"]["area"] == "Familie" and done[0]["photo"]["keywords"] == []
 
 
+def test_a_big_film_is_sorted_in_in_the_background_with_what_was_chosen(box, monkeypatch):
+    from test_sort import other_disk
+    other_disk(box, monkeypatch)
+    key = keys_of(box)["IMG_4711.jpg"]
+    done = box.post("/api/inbox/accept", json={"keys": [key], "area": "Familie", "keywords": ["Meer"], "description": "Am Strand"}).json()
+    assert done[0]["ok"] and done[0]["photo"]["queued"] and done[0]["photo"]["area"] == "Eingang"
+    assert box.app.state.later.step()
+    [item] = box.get("/api/later").json()
+    assert item["state"] == "done", item
+    photo = box.get(f"/api/photos/{key}").json()
+    assert photo["area"] == "Familie" and photo["description"] == "Am Strand" and "Meer" in photo["keywords"]
+
+
 def test_faces_are_looked_for_in_the_inbox_once_they_are_on(box):
     assert box.app_state.face_areas() == []                 # off everywhere: the inbox too
     box.app_state.prefs.save(faces=["Familie"])

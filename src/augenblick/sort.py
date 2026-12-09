@@ -8,6 +8,7 @@ same disk; it never overwrites, and every move is in the journal.
 from __future__ import annotations
 
 import errno
+import hashlib
 import os
 import re
 import secrets
@@ -22,6 +23,7 @@ from .media import file_hash
 TOKEN = re.compile(r"\{([^{}]*)\}")
 FORBIDDEN = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 MODES = ("ask", "auto")
+CHUNK = 4 << 20
 
 
 def _date(photo: dict) -> tuple[str, str, str, str, str, str]:
@@ -123,12 +125,34 @@ class Rules:
         return ext == want_ext and re.fullmatch(re.escape(want_stem) + r"-\d+", stem) is not None
 
 
+def mount_points(table: str = "/proc/self/mountinfo") -> list[str]:
+    """Where file systems are put in, as Linux tells it – nothing elsewhere."""
+    try:
+        with open(table, encoding="utf-8", errors="replace") as handle:
+            fields = [line.split() for line in handle]
+    except OSError:
+        return []
+    return [re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), f[4]) for f in fields if len(f) > 4]
+
+
+def mount_of(path: Path, points: list[str]) -> str:
+    """The mount point a path lies under: the longest one that is in front of it."""
+    text = str(path)
+    best = ""
+    for point in points:
+        if (text == point or text.startswith(point.rstrip("/") + "/")) and len(point) > len(best):
+            best = point
+    return best
+
+
 class Sorter:
     def __init__(self, root: Path, index: Index, journal: Journal, lock: threading.Lock):
         self.root = root
         self.index = index
         self.journal = journal
         self._lock = lock          # shared with the editor and the trash
+        self._ready: dict[str, tuple[Path, tuple[int, int], str]] = {}    # copies made ahead: source -> copy, what the source looked like, hash
+        self._hashes: dict[str, str] = {}       # what a file just carried over hashes to: no need to read it a third time
 
     def _free(self, target: str, company: list[tuple[dict, str]] = ()) -> str:
         """The wished path, or the same with -2, -3 … if something else lies there – or where what
@@ -185,7 +209,8 @@ class Sorter:
         self.journal.repath(old, new)
         record = self.index.moved(old, new)
         self.journal.add(user=user, batch=batch or secrets.token_hex(6), action="move", path=new,
-                         before=before, after=after, tags={}, sha_after=file_hash(self.root / new))
+                         before=before, after=after, tags={},
+                         sha_after=self._hashes.pop(str(self.root / new), None) or file_hash(self.root / new))
         return record
 
     def _rename(self, old: str, new: str, across: bool = False) -> None:
@@ -209,9 +234,87 @@ class Sorter:
             raise SortError("file is not writable") from exc
         self._tidy(src.parent, root / old.split("/", 1)[0])
 
-    @staticmethod
-    def _carry(src: Path, dst: Path) -> None:
-        """Move to another disk: copy beside the goal, compare, put in place – only then the source goes."""
+    def far(self, path: str, folder: str) -> bool:
+        """Whether the file would have to be copied to get into that folder: it lies on another disk."""
+        try:
+            src, there = (self.root / path).resolve(), (self.root / folder).resolve()
+            if src.stat().st_dev != there.stat().st_dev:
+                return True
+        except OSError:
+            return False
+        # the same file system can be put into the program in two places (two volumes of a container):
+        # it gives the same number then, and still nothing can be renamed from one into the other
+        points = mount_points()
+        return bool(points) and mount_of(src, points) != mount_of(there, points)
+
+    def prepare(self, path: str, folder: str, tell=None) -> None:
+        """Copy a file to the disk of the folder it is to go to, ahead of the move and without holding
+        the lock: a film of many gigabytes takes minutes, and nothing else should wait for it. The copy
+        is compared with the file; the move itself then only puts it in place. `tell(done, total)` hears
+        how far it is, in bytes – copying and comparing each count once."""
+        src, there = self.root / path, self.root / folder
+        if not src.is_file() or not there.is_dir() or not self.far(path, folder):
+            return
+        self.forget(path)
+        before = src.stat()
+        total, done = before.st_size * 2, 0
+        temp = there / f".augenblick-{secrets.token_hex(4)}{src.suffix}"
+        digest = hashlib.sha256()
+        try:
+            with src.open("rb") as source, temp.open("xb") as goal:
+                for chunk in iter(lambda: source.read(CHUNK), b""):
+                    digest.update(chunk)
+                    goal.write(chunk)
+                    done += len(chunk)
+                    if tell:
+                        tell(done, total)
+                goal.flush()
+                os.fsync(goal.fileno())
+            check = hashlib.sha256()
+            with temp.open("rb") as copy:
+                for chunk in iter(lambda: copy.read(CHUNK), b""):
+                    check.update(chunk)
+                    done += len(chunk)
+                    if tell:
+                        tell(min(done, total), total)
+            if check.digest() != digest.digest():
+                raise SortError("the copy differs from the file")
+            shutil.copystat(src, temp)
+            after = src.stat()
+            if (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+                raise SortError("the file has changed since")
+        except OSError as exc:
+            temp.unlink(missing_ok=True)
+            raise SortError("file is not writable") from exc
+        except SortError:
+            temp.unlink(missing_ok=True)
+            raise
+        self._ready[str(src.resolve())] = (temp, (before.st_size, before.st_mtime_ns), digest.hexdigest())
+
+    def forget(self, path: str) -> None:
+        """A copy made ahead that was not needed after all goes away."""
+        ready = self._ready.pop(str((self.root / path).resolve()), None)
+        if ready:
+            ready[0].unlink(missing_ok=True)
+
+    def _carry(self, src: Path, dst: Path) -> None:
+        """Move to another disk: copy beside the goal, compare, put in place – only then the source goes.
+        Where the copy was made ahead and the file is still what it was, only the last step is left."""
+        ready = self._ready.pop(str(src), None)
+        if ready:
+            temp, looked, digest = ready
+            now = src.stat()
+            if temp.is_file() and (now.st_size, now.st_mtime_ns) == looked:
+                try:
+                    if dst.exists():                # never overwrite
+                        raise OSError(errno.EEXIST, "the place is taken")
+                    os.rename(temp, dst)
+                finally:
+                    temp.unlink(missing_ok=True)
+                self._hashes[str(dst)] = digest
+                src.unlink()
+                return
+            temp.unlink(missing_ok=True)
         temp = dst.with_name(f".augenblick-{secrets.token_hex(4)}{dst.suffix}")
         try:
             shutil.copy2(src, temp)
