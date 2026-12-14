@@ -286,3 +286,25 @@ def test_support_line_follows_the_address(admin, monkeypatch):
     import augenblick.app as module
     monkeypatch.setattr(module, "SUPPORT_URL", "")          # no page, no line
     assert admin.get("/api/status").json()["support"] == ""
+
+
+def test_several_originals_as_one_zip(admin, greta, settings):
+    import zipfile as zf
+    keys = [p["key"] for m in admin.get("/api/timeline").json()
+            for p in admin.get("/api/photos", params={"month": m["month"]}).json()]
+    assert len(keys) >= 3
+    # as the page sends it: a plain form
+    response = admin.post("/api/photos/zip", data={"keys": ",".join(keys)}, headers={"Sec-Fetch-Site": "same-origin"})
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/zip"
+    assert "attachment" in response.headers["content-disposition"]
+    with zf.ZipFile(io.BytesIO(response.content)) as archive:
+        names = archive.namelist()
+        assert len(names) == len(keys) and len(set(n.lower() for n in names)) == len(names)
+        original = (settings.photos / "Familie/2024/Urlaub/20240714_102030_ab12.jpg").read_bytes()
+        assert archive.read("20240714_102030_ab12.jpg") == original
+    # JSON works too; Greta only gets her own area
+    assert admin.post("/api/photos/zip", json={"keys": keys[:1]}).status_code == 200
+    assert greta.post("/api/photos/zip", json={"keys": keys}).status_code == 404
+    assert admin.post("/api/photos/zip", json={"keys": []}).status_code == 422
+    assert admin.post("/api/photos/zip", data={"keys": keys[0]}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403

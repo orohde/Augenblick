@@ -24,11 +24,14 @@ const store = {
   set(key, value) { try { localStorage.setItem('augenblick.' + key, JSON.stringify(value)); } catch { /* private mode */ } },
 };
 
+// this tab, so that it can skip the change events it caused itself (see Live)
+const CLIENT_ID = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now());
+
 async function api(path, options = {}) {
   const res = await fetch('api/' + path, {
     credentials: 'same-origin',
-    headers: { 'X-Language': LANG, ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
     ...options,
+    headers: { 'X-Language': LANG, 'X-Client-Id': CLIENT_ID, ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) },
   });
   if (res.status === 401 && !options.quiet) { showLogin(); throw new Error('unauthorized'); }
   if (!res.ok) {
@@ -118,6 +121,7 @@ $('acc-lang').addEventListener('change', async () => {
 });
 
 async function showLogin() {
+  Live.stop();
   $('view-app').hidden = true;
   $('viewer').hidden = true;
   $('view-login').hidden = false;
@@ -219,7 +223,63 @@ async function start() {
   pollStatus();
   watchLater();
   loadUpdate();
+  Live.start();
 }
+
+// ------------------------------------------------------------------ live
+
+// The server says what changed (/api/events): another tab, another device, the phone, the API,
+// MCP, a scan or a finished job. Only the topic comes along; this page reloads what it shows,
+// with its own rights. An open picture or a selection is never pulled away: the grid follows
+// as soon as the picture is closed (State.dirty).
+const Live = {
+  src: null,
+  pending: new Set(),
+  timer: null,
+  start() {
+    if (!window.EventSource || (this.src && this.src.readyState !== EventSource.CLOSED)) return;
+    this.src = new EventSource('api/events');
+    this.src.addEventListener('change', (ev) => {
+      let data;
+      try { data = JSON.parse(ev.data); } catch { return; }
+      if (data.origin === CLIENT_ID) return;       // this tab did it and shows it already
+      data.topics.forEach((topic) => this.pending.add(topic));
+      this.later();
+    });
+    this.src.addEventListener('resync', () => {     // restart or long away: events got lost
+      ['photos', 'inbox'].forEach((topic) => this.pending.add(topic));
+      this.later();
+    });
+  },
+  stop() {
+    if (this.src) this.src.close();
+    this.src = null;
+  },
+  later() {                                         // a burst of changes, one reload
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.apply(), 300);
+  },
+  async apply() {
+    if (document.hidden || !State.me) return;       // caught up when the tab is shown again
+    const topics = this.pending;
+    this.pending = new Set();
+    if (!topics.has('photos') && !topics.has('inbox')) return;
+    try {
+      const before = State.inboxCount;
+      State.areas = await api('areas', { quiet: true });
+      showInbox();
+      // showInbox() reloads by itself when the inbox is on screen and its count moved
+      if (State.inbox && before !== undefined && before !== State.inboxCount && !$('view-library').hidden && $('viewer').hidden && !State.selected.size) return;
+      if (!topics.has('photos') && !State.inbox) return;       // inbox news: the badge says enough
+      loadTrashCount();
+      if (!$('view-trash').hidden) { renderTrash(); return; }
+      if ($('view-library').hidden) return;         // settings, faces, copies: they keep their own pace
+      if ($('viewer').hidden && !State.selected.size) { renderChips(); loadTree(); reload(true); }
+      else State.dirty = true;
+    } catch { /* the next change tries again */ }
+  },
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Live.pending.size) Live.apply(); });
 
 // The inbox is the area the phone uploads to. Its pictures are not part of the collection yet:
 // they show behind the button "Eingang" only, until they are moved into another area.
@@ -690,7 +750,8 @@ function tileMenu(button, x, y, list = null) {
   const many = n > 1 ? t(' ({0} Bilder)', [number(n)]) : '';
   showMenu(x, y, [
     [t('Öffnen'), () => (list ? openViewer(key, null, list) : openViewer(key, button.closest('.month').dataset.month))],
-    [t('Original laden'), () => { el('a', { href: `api/photos/${key}/file?download=true`, download: '' }).click(); }],
+    [n > 1 ? t('Herunterladen') + many : t('Original laden'),
+      () => (n > 1 ? downloadZip([...State.selected]) : el('a', { href: `api/photos/${key}/file?download=true`, download: '' }).click())],
     [t('Teilen …') + many, () => openShare(State.selected.has(key) ? [...State.selected] : [key])],
     may ? '-' : null,
     may ? [State.selected.has(key) ? t('Abwählen') : t('Auswählen'), () => {
@@ -1855,6 +1916,22 @@ const canShareFiles = () => {
   catch { return false; }
 };
 
+// Several originals at once: as one ZIP, sent by a plain form into a hidden frame – the browser saves it with
+// its own download bar while it streams, and the page stays where it is. One picture goes as it is.
+const MAX_ZIP = 1000;
+function downloadZip(keys) {
+  if (!keys.length) return;
+  if (keys.length === 1) { el('a', { href: `api/photos/${keys[0]}/file?download=true`, download: '' }).click(); return; }
+  if (keys.length > MAX_ZIP) { window.alert(t('Mehr als {0} auf einmal gehen nicht – bitte weniger auswählen.', [number(MAX_ZIP)])); return; }
+  let frame = $('zip-frame');
+  if (!frame) { frame = el('iframe', { id: 'zip-frame', name: 'zip-frame', hidden: '' }); document.body.append(frame); }
+  const form = el('form', { method: 'post', action: 'api/photos/zip', target: 'zip-frame', hidden: '' });
+  form.append(el('input', { type: 'hidden', name: 'keys', value: keys.join(',') }));
+  document.body.append(form);
+  form.submit();
+  form.remove();
+}
+
 function openShare(keys) {
   if (!keys.length) return;
   Share.keys = keys.slice(0, MAX_SHARE);
@@ -1933,6 +2010,7 @@ $('share-go').addEventListener('click', async () => {
     }
     return;
   }
+  if (files.length > 1 && $('share-size').value === 'original') { downloadZip(Share.keys); closeShare(); return; }
   for (const file of files) {
     const url = URL.createObjectURL(file);
     el('a', { href: url, download: file.name }).click();
@@ -1941,6 +2019,7 @@ $('share-go').addEventListener('click', async () => {
   closeShare();
 });
 $('sel-share').addEventListener('click', () => openShare([...State.selected]));
+$('sel-download').addEventListener('click', () => downloadZip([...State.selected]));
 $('v-share').addEventListener('click', () => { if (Viewer.key) openShare([Viewer.key]); });
 
 for (const id of ['show-prev', 'show-next', 'show-play', 'show-shuffle', 'show-info', 'show-close']) {
@@ -3083,7 +3162,7 @@ function markSelection() {
   }
   const n = State.selected.size;
   $('sel-count').textContent = n === 0 ? t('Nichts ausgewählt') : n === 1 ? t('1 Bild ausgewählt') : t('{0} Bilder ausgewählt', [number(n)]);
-  for (const id of ['sel-edit', 'sel-left', 'sel-right', 'sel-none', 'sel-delete', 'sel-propose', 'sel-take', 'sel-share']) $(id).disabled = n === 0;
+  for (const id of ['sel-edit', 'sel-left', 'sel-right', 'sel-none', 'sel-delete', 'sel-propose', 'sel-take', 'sel-share', 'sel-download']) $(id).disabled = n === 0;
 }
 
 let lastPicked = null;

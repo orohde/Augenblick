@@ -32,6 +32,7 @@ Die meisten Fotoserver nehmen deine Bilder in eine eigene Ablage und merken sich
 - **Filme und Live Photos**, HEIC, ProRAW (DNG, nur lesend).
 - **Bereiche und Rechte je Person**, zweiter Faktor, Heimnetz-Regeln, Meldungen über ntfy, REST-API (`/api/docs`) mit benannten API-Schlüsseln (nur lesen oder lesen und schreiben).
 - **Für KI-Assistenten (MCP):** Ein Assistent wie Claude kann über `/api/mcp` suchen, Bilder ansehen und – mit einem Schlüssel, der schreiben darf – Metadaten, Alben und Namen schreiben, verschieben, einsortieren und in den Papierkorb legen. Aus bei einer frischen Installation, eingeschaltet unter *Einstellungen → Verbindungen*.
+- **Immer aktuell:** Was sich ändert – in einem anderen Tab, auf einem anderen Gerät, über die API oder MCP –, zeigt jede offene Seite von selbst. Programme hören auf `/api/events` (Server-Sent Events, nur das Thema, nie ein Bild).
 - **KI, wenn du willst** (Claude, Ollama oder ein anderer OpenAI-kompatibler Dienst): schlägt Beschreibung und Schlagworte vor, benennt eine Erinnerung. Sie schreibt nie von selbst – mit einer Ausnahme, die du selbst startest: den Bestand beschreiben lassen, also jedes Bild ohne Schlagworte, damit die Suche Bilder nach ihrem Inhalt findet („Meer“, „Hochzeit“). Jede dieser Änderungen lässt sich zurücknehmen.
 - **Vier Sprachen:** Deutsch, Englisch, Französisch, Italienisch – je Konto wählbar.
 

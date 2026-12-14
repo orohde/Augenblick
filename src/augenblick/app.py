@@ -11,18 +11,20 @@ import shutil
 import secrets
 import threading
 import time
+import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel, Field
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import __version__, outbound
+from .changes import Changes, topics_for
 from .ai import (MEMORY_SYSTEM, MODEL_LABELS, PHOTO_SYSTEM, PRICES, AIError, AIService, in_language, memory_prompt, parse_memory, parse_suggestion,
                  photo_prompt, prompts_of)
 from .apikeys import ApiKeyError, ApiKeyStore
@@ -348,6 +350,41 @@ class PersonRename(BaseModel):
     to: str = Field(min_length=1, max_length=100, description="the new name; one that exists merges the two")
 
 
+MAX_ZIP = 1000          # pictures in one ZIP download
+
+
+class _Pipe:
+    """A write-only file for zipfile that hands on what it got – so the ZIP is never held whole."""
+
+    def __init__(self):
+        self.parts: list[bytes] = []
+
+    def write(self, data) -> int:
+        self.parts.append(bytes(data))
+        return len(data)
+
+    def flush(self) -> None:
+        pass
+
+    def take(self) -> bytes:
+        out, self.parts = b"".join(self.parts), []
+        return out
+
+
+def zip_stream(files: list[tuple[str, Path]]):
+    """The files as one uncompressed ZIP (ZIP64 where needed), piece by piece."""
+    pipe = _Pipe()
+    with zipfile.ZipFile(pipe, "w", zipfile.ZIP_STORED, allowZip64=True) as archive:
+        for name, path in files:
+            info = zipfile.ZipInfo(name, time.localtime(max(path.stat().st_mtime, 315532800))[:6])
+            with archive.open(info, "w", force_zip64=True) as target, path.open("rb") as source:
+                while chunk := source.read(1 << 20):
+                    target.write(chunk)
+                    yield pipe.take()
+            yield pipe.take()
+    yield pipe.take()
+
+
 def _worker(app: FastAPI, stop: threading.Event) -> None:
     """Keeps the index in line with the folders: at start, on request, and every few minutes."""
     settings: Settings = app.state.settings
@@ -356,6 +393,7 @@ def _worker(app: FastAPI, stop: threading.Event) -> None:
             result = app.state.index.scan(settings.scan_workers)
             if result.get("added") or result.get("removed"):
                 log.info("index: %s new or changed, %s gone", result.get("added"), result.get("removed"))
+                app.state.changes.notify("photos", "inbox")    # changed outside: Finder, phone, sync
             if not settings.readonly:
                 gone = app.state.trash.purge(app.state.prefs.load()["trash_days"])
                 if gone:
@@ -413,7 +451,8 @@ def _inbox_worker(app: FastAPI, stop: threading.Event) -> None:
         if stop.is_set() or app.state.index.progress["running"]:
             continue
         try:
-            app.state.propose_round(stop)
+            if app.state.propose_round(stop):
+                app.state.changes.notify("inbox")
         except Exception:
             log.exception("inbox proposals failed")
 
@@ -456,6 +495,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
                 threading.Thread(target=app.state.resume_stock, daemon=True).start()
         yield
         stop.set()
+        app.state.changes.closing.set()          # open event streams end
         app.state.wake.set()
         app.state.faces_wake.set()
         app.state.inbox_wake.set()
@@ -486,6 +526,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
         log.info("API key taken over as the named key \"API\"; manage it under Settings → Connections from now on")
     app.state.guard = LoginGuard()
     app.state.wake = threading.Event()
+    app.state.changes = Changes()
     app.state.update_check = UpdateCheck("augenblick", __version__, settings.data)
     app.state.faces_wake = threading.Event()
     app.state.inbox_wake = threading.Event()
@@ -512,6 +553,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
     apply_area_options()
     sorter = app.state.sorter = Sorter(settings.photos, index, journal, editor._lock)
     later = app.state.later = Later()
+    later.on_done = lambda: app.state.changes.notify("photos")
     if index.planner.rules:
         index.replan()
     memories = app.state.memories = Memories(index, settings.data / "memories.json")
@@ -1116,6 +1158,45 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
                             filename=data["name"],
                             content_disposition_type="attachment" if download else "inline")
 
+    @app.post("/api/photos/zip", tags=["photos"])
+    async def photos_zip(request: Request, user: User = Depends(current_user)):
+        """Several originals as one ZIP, untouched and uncompressed (photos do not shrink anyway).
+
+        Sent by a plain form from the page (field "keys", comma-separated), so the browser saves it with
+        its own download bar; JSON {"keys": [...]} works as well. Streamed – nothing is gathered first.
+        """
+        body = await request.body()
+        if request.headers.get("content-type", "").startswith("application/json"):
+            try:
+                keys = [str(k) for k in json.loads(body or b"{}").get("keys", [])]
+            except (ValueError, AttributeError) as exc:
+                raise HTTPException(status_code=422, detail="keys expected") from exc
+        else:
+            from urllib.parse import parse_qs
+            raw = parse_qs(body.decode("utf-8", "replace")).get("keys", [""])[0]
+            keys = [k for k in raw.split(",") if k]
+        keys = list(dict.fromkeys(k.strip() for k in keys if k.strip()))
+        if not keys:
+            raise HTTPException(status_code=422, detail="keys expected")
+        if len(keys) > MAX_ZIP:
+            raise HTTPException(status_code=413, detail=f"at most {MAX_ZIP} at once")
+        files, taken = [], set()
+        for key in keys:
+            data = photo_or_404(key, user)
+            path = file_of(data)
+            name = data["name"]          # two IMG_0001.jpg from two folders must not overwrite each other
+            stem, dot, ext = name.rpartition(".")
+            if not dot:
+                stem, ext = name, ""
+            unique, n = name, 2
+            while unique.lower() in taken:
+                unique = f"{stem}-{n}.{ext}" if ext else f"{stem}-{n}"
+                n += 1
+            taken.add(unique.lower())
+            files.append((unique, path))
+        return StreamingResponse(zip_stream(files), media_type="application/zip", headers={
+            "Content-Disposition": f'attachment; filename="Augenblick-{time.strftime("%Y-%m-%d")}.zip"'})
+
     # ----------------------------------------------------------- changes
 
     def writable(photo: dict, user: User) -> dict:
@@ -1602,6 +1683,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
                 job.update(running=False, ended=time.time())
                 if after:
                     after()
+                app.state.changes.notify("photos", "inbox")    # open pages show the result
 
         threading.Thread(target=run, daemon=True).start()
 
@@ -2648,6 +2730,27 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
             if refused:
                 return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
         return await call_next(request)
+
+    @app.middleware("http")
+    async def report_changes(request: Request, call_next):
+        """Every successful write tells the open pages what to reload (see changes.py)."""
+        response = await call_next(request)
+        if request.method in ("POST", "PUT", "PATCH", "DELETE") and response.status_code < 400:
+            topics = topics_for(request.url.path)
+            if topics:
+                app.state.changes.notify(*topics, origin=request.headers.get("x-client-id", ""))
+        return response
+
+    @app.get("/api/events", tags=["system"])
+    async def events(request: Request, user: User = Depends(current_user)):
+        """Server-Sent Events: `change` with the topics (photos, inbox, settings) after every write,
+        also from other pages, the API, MCP, scans and finished jobs; `resync` when the page should
+        reload all. Only topics, never pictures: each page reloads with its own rights."""
+        return StreamingResponse(
+            app.state.changes.stream(request.headers.get("last-event-id"), request.is_disconnected),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        )
 
     @app.middleware("http")
     async def no_stale_ui(request: Request, call_next):

@@ -20,6 +20,7 @@ class Later:
         self._items: list[dict] = []
         self._lock = threading.Lock()
         self._wake = threading.Event()
+        self.on_done = None                 # told when a round of work is done (open pages reload)
 
     def add(self, key: str, name: str, size: int, user: str, target: str, work) -> dict:
         """Put one in line – `work(tell)` does it, and says `tell(done, total)` on its way. A file
@@ -92,5 +93,8 @@ class Later:
         while not stop.is_set():
             self._wake.wait(60)
             self._wake.clear()
+            worked = False
             while not stop.is_set() and self.step():
-                pass
+                worked = True
+            if worked and self.on_done:
+                self.on_done()

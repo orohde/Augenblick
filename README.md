@@ -34,6 +34,7 @@ Most photo servers take your pictures into a store of their own and keep what yo
 - **Films and Live Photos**, HEIC, ProRAW (DNG, read only).
 - **Areas and rights per person**, second factor, home-network rules, notifications via ntfy, REST API (`/api/docs`) with named API keys (read only or read and write).
 - **For AI assistants (MCP):** an assistant such as Claude can search via `/api/mcp`, look at pictures and – with a key that may write – write metadata, albums and names, move, sort in and put in the trash. Off in a fresh installation, switched on under *Settings → Connections*.
+- **Always up to date:** whatever changes – in another tab, on another device, over the API or MCP – shows in every open page by itself. Programs listen to `/api/events` (Server-Sent Events, only the topic, never a picture).
 - **AI if you want it** (Claude, Ollama or any OpenAI-compatible server): proposes descriptions and keywords, names a memory. It never writes by itself – with one exception you start yourself: letting it describe every picture that has no keywords yet, so that the search finds pictures by what they show (“sea”, “wedding”). Every such change can be undone.
 - **Four languages:** German, English, French, Italian – chosen per account.
 

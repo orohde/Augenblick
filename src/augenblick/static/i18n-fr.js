@@ -340,6 +340,8 @@ I18N.fr = {
   "1 Datei, {0}.": "1 fichier, {0}.",
   "An WhatsApp, AirDrop, Nachrichten, Mail … – über das Teilen-Menü des Geräts": "Vers WhatsApp, AirDrop, Messages, Mail … – par le menu de partage de l’appareil",
   "Das Teilen-Menü nimmt diese Dateien so nicht an – vielleicht zu viele oder zu groß. Weniger auswählen oder „Kleiner“ nehmen.": "Le menu de partage refuse ces fichiers – peut-être trop nombreux ou trop gros. Sélectionne-en moins ou choisis « Plus petit ».",
+  "Die Originale als ZIP-Datei herunterladen": "Télécharger les originaux dans un fichier ZIP",
+  "Mehr als {0} auf einmal gehen nicht – bitte weniger auswählen.": "Plus de {0} à la fois, ce n’est pas possible – veuillez en choisir moins.",
   "Herunterladen": "Télécharger",
   "Kleiner: JPEG bis 2048 Pixel, ohne Ort": "Plus petit : JPEG jusqu’à 2048 pixels, sans lieu",
   "„Kleiner“ lässt Ort und Kameradaten weg; Videos gehen immer als Original.": "« Plus petit » omet le lieu et les données de l’appareil ; les vidéos partent toujours en original.",

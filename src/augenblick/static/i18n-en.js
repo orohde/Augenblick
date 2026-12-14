@@ -340,6 +340,8 @@ I18N.en = {
   "1 Datei, {0}.": "1 file, {0}.",
   "An WhatsApp, AirDrop, Nachrichten, Mail … – über das Teilen-Menü des Geräts": "To WhatsApp, AirDrop, Messages, Mail … – through the device’s share menu",
   "Das Teilen-Menü nimmt diese Dateien so nicht an – vielleicht zu viele oder zu groß. Weniger auswählen oder „Kleiner“ nehmen.": "The share menu won’t take these files – perhaps too many or too large. Choose fewer or pick “Smaller”.",
+  "Die Originale als ZIP-Datei herunterladen": "Download the originals as a ZIP file",
+  "Mehr als {0} auf einmal gehen nicht – bitte weniger auswählen.": "More than {0} at once is not possible – please choose fewer.",
   "Herunterladen": "Download",
   "Kleiner: JPEG bis 2048 Pixel, ohne Ort": "Smaller: JPEG up to 2048 pixels, no place",
   "„Kleiner“ lässt Ort und Kameradaten weg; Videos gehen immer als Original.": "“Smaller” leaves out place and camera data; videos always go as originals.",
