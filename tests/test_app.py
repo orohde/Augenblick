@@ -8,7 +8,7 @@ from conftest import PASSWORD, browser, make_jpeg
 from fastapi.testclient import TestClient
 from augenblick.app import create_app
 
-PUBLIC = {"/api/version", "/api/login", "/api/setup", "/api/logout"}
+PUBLIC = {"/api/version", "/api/login", "/api/setup", "/api/logout", "/api/oidc/login", "/api/oidc/callback"}
 
 
 def test_version(anonymous):
@@ -40,7 +40,7 @@ def test_every_api_route_wants_a_login(app, anonymous):
 def test_setup_only_once_and_only_from_home(app, anonymous):
     outside = browser(app)
     outside = type(outside)(app, client=("203.0.113.9", 40000))
-    assert outside.get("/api/setup").json() == {"needed": True, "home": False}
+    assert outside.get("/api/setup").json() == {"needed": True, "home": False, "provider": None}
     assert outside.post("/api/setup", json={"username": "boese", "password": PASSWORD}).status_code == 403
     assert anonymous.post("/api/setup", json={"username": "oliver", "password": "kurz"}).status_code == 400
     assert anonymous.post("/api/setup", json={"username": "oliver", "password": PASSWORD}).status_code == 201

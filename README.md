@@ -129,6 +129,10 @@ AUGENBLICK_PHOTOS=/tmp/augenblick-demo/fotos AUGENBLICK_DATA=/tmp/augenblick-dem
   rules, notifications via ntfy, API keys for scripts: as many as you like, each with a name and a right (“Read
   only” sees every area and changes nothing, “Read and write” may do what an administrator may); only a fingerprint
   is stored, the key itself is shown once, when it is created.
+- **Sign-in through Pocket ID** (or any OpenID Connect provider), set up under *Settings → Security*: enter the
+  provider address, client ID and secret and register the callback address shown there at the provider. An account
+  with the same user name is linked; unknown people get a plain account without areas, or none if you turn that
+  off. User name and password always keep working, so you still get in when the provider is down.
 - **Access for AI assistants (MCP).** The endpoint `/api/mcp` speaks the Model Context Protocol (streamable HTTP)
   and takes the same key as the REST API as `Authorization: Bearer <key>`. It is off in a fresh installation; an
   administrator switches it on under *Settings → Connections*. The tools: list areas, folders, albums, people, places, cameras

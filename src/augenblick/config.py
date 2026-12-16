@@ -6,6 +6,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from .oidc import OidcSettings
+
 
 def _flag(name: str, default: bool = False) -> bool:
     value = os.environ.get(name)
@@ -24,6 +26,7 @@ class Settings:
     internal_networks: str = ""    # comma-separated CIDR ranges that count as "at home"; empty = private ranges
     trusted_proxies: str = ""      # who may tell the client address (X-Forwarded-For); empty = private ranges
     max_upload_mb: int = 100       # largest request body in MB (AUGENBLICK_MAX_UPLOAD_MB)
+    oidc: OidcSettings = OidcSettings()   # sign-in through Pocket ID & Co. (AUGENBLICK_OIDC_*), taken over once
     dav_max_gb: float = 16          # largest single file over WebDAV in GB (AUGENBLICK_DAV_MAX_GB)
     api_token: str = ""
     models: Path | None = None     # where the face models lie; None = "models" in the data folder
@@ -104,4 +107,11 @@ def load_settings() -> Settings:
         models=Path(os.environ["AUGENBLICK_MODELS"]).resolve() if os.environ.get("AUGENBLICK_MODELS") else None,
         faces_load=float(os.environ.get("AUGENBLICK_FACES_LOAD", "0.5")),
         geo=Path(os.environ["AUGENBLICK_GEO"]).resolve() if os.environ.get("AUGENBLICK_GEO") else None,
+        oidc=OidcSettings(
+            issuer=os.environ.get("AUGENBLICK_OIDC_ISSUER", "").strip(),
+            client_id=os.environ.get("AUGENBLICK_OIDC_CLIENT_ID", "").strip(),
+            client_secret=os.environ.get("AUGENBLICK_OIDC_CLIENT_SECRET", "").strip(),
+            name=os.environ.get("AUGENBLICK_OIDC_NAME", "").strip() or "Pocket ID",
+            auto_create=os.environ.get("AUGENBLICK_OIDC_AUTO_CREATE", "true").strip().lower() not in ("0", "false", "no", "off"),
+        ),
     )

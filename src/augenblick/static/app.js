@@ -129,6 +129,22 @@ async function showLogin() {
   try { setup = await api('setup', { quiet: true }); } catch { /* show the login form */ }
   $('setup-form').hidden = !setup.needed;
   $('login-form').hidden = setup.needed;
+  $('login-oidc').hidden = !setup.provider;
+  if (setup.provider) $('login-oidc-btn').textContent = t('Mit {0} anmelden', [setup.provider]);
+  const reason = new URLSearchParams(location.search).get('oidc');
+  if (reason) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    const name = setup.provider || 'Pocket ID';
+    const texts = {
+      unreachable: t('{0} antwortet gerade nicht. Melde dich bitte hier mit Benutzer und Passwort an.', [name]),
+      noaccount: t('Für dich gibt es hier noch kein Konto. Bitte wende dich an den Admin.', [name]),
+      denied: t('Die Anmeldung bei {0} wurde abgebrochen.', [name]),
+      expired: t('Die Anmeldung hat zu lange gedauert. Bitte noch einmal versuchen.', [name]),
+      failed: t('Die Anmeldung über {0} hat nicht geklappt. Bitte noch einmal versuchen.', [name]),
+    };
+    $('login-error').textContent = texts[reason] || texts.failed;
+    $('login-error').hidden = false;
+  }
   if (setup.needed && !setup.home) {
     $('setup-error').textContent = t('Die erste Einrichtung geht nur aus dem Heimnetz.');
     $('setup-error').hidden = false;
@@ -2275,7 +2291,8 @@ async function loadUsers() {
       cell(el('div', { class: 'doc-title' }, u.display_name || u.name), el('div', { class: 'doc-folder' }, u.name)),
       cell(el('span', { class: 'role-badge' }, u.is_admin ? t('Admin') : t('Benutzer'))),
       cell(areas),
-      cell(el('span', { class: 'mfa-badge' + (u.totp ? '' : ' is-off') }, u.totp ? t('an') : t('aus'))),
+      cell(el('span', { class: 'mfa-badge' + (u.totp ? '' : ' is-off') }, u.totp ? t('an') : t('aus')),
+        u.oidc ? ' ' : null, u.oidc ? el('span', { class: 'mfa-badge' }, 'Pocket ID') : null),
       actions);
   }));
 }
@@ -2484,6 +2501,7 @@ $('ses-others').addEventListener('click', async () => {
 
 // ----------------------------------------------------------------- security
 
+let savedOidcOn = false;
 async function loadSecurity() {
   const security = await api('security');
   $('sec-where').textContent = State.me.external ? t('Du bist gerade von außen angemeldet.') : t('Du bist gerade im Heimnetz angemeldet.');
@@ -2499,6 +2517,19 @@ async function loadSecurity() {
   $('sec-n-ext').checked = security.notify_external_login;
   $('sec-n-lock').checked = security.notify_lockout;
   $('sec-n-2fa').checked = security.notify_2fa_changes;
+  $('oidc-on').checked = security.oidc_enabled;
+  $('oidc-issuer').value = security.oidc_issuer;
+  $('oidc-client').value = security.oidc_client_id;
+  $('oidc-secret').value = '';
+  $('oidc-secret').placeholder = security.has_oidc_secret ? t('gespeichert – leer lassen = unverändert') : '';
+  $('oidc-clear-secret').hidden = !security.has_oidc_secret;
+  $('oidc-callback').value = security.oidc_callback;
+  $('oidc-name').value = security.oidc_name;
+  $('oidc-create').checked = security.oidc_auto_create;
+  $('oidc-linked').textContent = security.oidc_linked.length
+    ? t('Verknüpft: {0}', [security.oidc_linked.join(', ')]) : t('Noch kein Konto verknüpft – das passiert bei der ersten Anmeldung über den Anbieter.');
+  $('oidc-msg').textContent = '';
+  savedOidcOn = security.oidc_enabled;
   $('sec-without').hidden = !security.without_2fa.length;
   $('sec-without').textContent = t('Noch ohne zweiten Faktor: {0}. Diese Konten kommen dann nur noch im Heimnetz hinein.', [security.without_2fa.join(', ')]);
 }
@@ -2512,9 +2543,15 @@ async function saveSecurity(extra = {}) {
     notify_external_login: $('sec-n-ext').checked,
     notify_lockout: $('sec-n-lock').checked,
     notify_2fa_changes: $('sec-n-2fa').checked,
+    oidc_enabled: $('oidc-on').checked,
+    oidc_issuer: $('oidc-issuer').value.trim(),
+    oidc_client_id: $('oidc-client').value.trim(),
+    oidc_name: $('oidc-name').value.trim() || 'Pocket ID',
+    oidc_auto_create: $('oidc-create').checked,
     ...extra,
   };
   if ($('sec-token').value.trim()) body.ntfy_token = $('sec-token').value.trim();
+  if ($('oidc-secret').value.trim()) body.oidc_client_secret = $('oidc-secret').value.trim();
   await api('security', { method: 'PUT', body: JSON.stringify(body) });
   await loadSecurity();
 }
@@ -2522,7 +2559,25 @@ async function saveSecurity(extra = {}) {
 $('sec-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   try { await saveSecurity(); message($('sec-msg'), t('Gespeichert.')); }
-  catch (err) { message($('sec-msg'), explain(err.message), true); }
+  catch (err) {
+    // say it where it happened; a refused switch goes back to how it is saved
+    const provider = /provider/.test(err.message);
+    if (provider) $('oidc-on').checked = savedOidcOn;
+    message(provider ? $('oidc-msg') : $('sec-msg'), explain(err.message), true);
+  }
+});
+$('oidc-clear-secret').addEventListener('click', async () => {
+  try { await saveSecurity({ clear_oidc_secret: true, oidc_enabled: false }); } catch (err) { message($('oidc-msg'), explain(err.message), true); }
+});
+$('oidc-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('oidc-callback').value); message($('oidc-msg'), t('Kopiert.')); }
+  catch { $('oidc-callback').select(); }
+});
+$('oidc-test').addEventListener('click', async () => {
+  try {
+    const r = await api('security/oidc/test', { method: 'POST' });
+    message($('oidc-msg'), t('Der Anbieter antwortet ({0}).', [r.issuer]));
+  } catch (err) { message($('oidc-msg'), explain(err.message), true); }
 });
 $('sec-clear-token').addEventListener('click', async () => {
   try { await saveSecurity({ clear_ntfy_token: true }); message($('sec-msg'), t('Token entfernt.')); }
@@ -2762,6 +2817,12 @@ function renderAsks() {
 }
 
 const PROBLEMS = [
+  ["provider address must start with https://", t('Die Adresse des Anbieters muss mit https:// beginnen.')],
+  ["provider address, client ID and secret are needed first", t('Zum Einschalten braucht es Adresse, Client-ID und Secret.')],
+  ["provider unreachable", t('Der Anbieter antwortet nicht.')],
+  ["provider refused", t('Der Anbieter hat die Anfrage abgelehnt.')],
+  ["issuer mismatch", t('Unter dieser Adresse antwortet kein passender Anbieter.')],
+  ["no provider address", t('Bitte zuerst die Adresse des Anbieters eintragen.')],
   ['invalid folder name', t('So kann ein Ordner nicht heißen.')],
   ['folder exists', t('Diesen Ordner gibt es schon.')],
   ['folder is not empty', t('Der Ordner ist nicht leer.')],

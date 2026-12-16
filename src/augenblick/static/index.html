@@ -29,6 +29,10 @@
       </div>
       <p id="login-error" class="login__error" hidden>Anmeldung fehlgeschlagen.</p>
       <button class="fd-button fd-button--emphasized" type="submit">Anmelden</button>
+      <div id="login-oidc" class="login__oidc" hidden>
+        <span class="login__or">oder</span>
+        <a class="fd-button" id="login-oidc-btn" href="api/oidc/login" translate="no"></a>
+      </div>
     </form>
     <form id="setup-form" class="login__card" hidden>
       <img src="icon.svg" alt="" class="login__logo">
@@ -793,6 +797,54 @@
               <label class="fd-form-label" for="sec-int">Zweiten Faktor auch im Heimnetz verlangen</label>
               <div class="set-field"><input type="checkbox" id="sec-int"></div>
               <p class="set-hint">Sonst reicht zu Hause das Passwort. Von außen fragt Augenblick! immer nach dem Code, wenn ein Konto einen zweiten Faktor hat.</p>
+            </div>
+
+            <div class="set-sub">
+              <h4 class="fd-title fd-title--h5 set-subtitle">Anmeldung über Pocket ID</h4>
+              <p class="set-intro">Statt Benutzer und Passwort meldet man sich mit dem Passkey bei Pocket ID (oder einem anderen OpenID-Connect-Anbieter) an. Benutzer und Passwort bleiben immer möglich – so kommt man auch hinein, wenn der Anbieter einmal ausfällt.</p>
+              <div class="set-row set-row--check">
+                <label class="fd-form-label" for="oidc-on">Einschalten</label>
+                <div class="set-field"><input type="checkbox" id="oidc-on"></div>
+                <p class="set-hint">Die Anmeldeseite zeigt dann einen zweiten Knopf.</p>
+              </div>
+              <div class="set-row">
+                <label class="fd-form-label" for="oidc-issuer">Adresse des Anbieters</label>
+                <div class="set-field"><input class="fd-input set-wide" id="oidc-issuer" translate="no" placeholder="https://id.example.org" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
+              </div>
+              <div class="set-row">
+                <label class="fd-form-label" for="oidc-client">Client-ID</label>
+                <div class="set-field"><input class="fd-input set-wide" id="oidc-client" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
+              </div>
+              <div class="set-row">
+                <label class="fd-form-label" for="oidc-secret">Client-Secret</label>
+                <div class="set-field inline">
+                  <input class="fd-input masked set-wide" id="oidc-secret" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-bwignore="true" data-1p-ignore="true" data-lpignore="true" data-form-type="other">
+                  <button id="oidc-clear-secret" class="fd-button fd-button--transparent" type="button">Entfernen</button>
+                </div>
+              </div>
+              <div class="set-row">
+                <span class="fd-form-label">Rücksprungadresse</span>
+                <div class="set-field inline">
+                  <input class="fd-input set-wide" id="oidc-callback" readonly data-nosave>
+                  <button id="oidc-copy" class="fd-button fd-button--transparent" type="button">Kopieren</button>
+                </div>
+                <p class="set-hint">So beim Anbieter eintragen (in Pocket ID: Callback-URL des Clients).</p>
+              </div>
+              <div class="set-row">
+                <label class="fd-form-label" for="oidc-name">Text auf dem Knopf</label>
+                <div class="set-field"><input class="fd-input" id="oidc-name" translate="no" placeholder="Pocket ID" autocomplete="off"></div>
+                <p class="set-hint">„Mit … anmelden“.</p>
+              </div>
+              <div class="set-row set-row--check">
+                <label class="fd-form-label" for="oidc-create">Neue Konten anlegen</label>
+                <div class="set-field"><input type="checkbox" id="oidc-create"></div>
+                <p class="set-hint">Wer sich zum ersten Mal über den Anbieter anmeldet, bekommt ein einfaches Konto ohne Administratorrechte. Ein Konto mit gleichem Benutzernamen wird verknüpft. Aus: nur vorhandene Konten.</p>
+              </div>
+              <p id="oidc-linked" class="set-hint"></p>
+              <div class="set-actions">
+                <button id="oidc-test" class="fd-button" type="button">Verbindung prüfen</button>
+                <span id="oidc-msg" class="form-msg" role="status"></span>
+              </div>
             </div>
 
             <div class="set-sub">

@@ -129,6 +129,10 @@ AUGENBLICK_PHOTOS=/tmp/augenblick-demo/fotos AUGENBLICK_DATA=/tmp/augenblick-dem
   Heimnetz-Regeln, Benachrichtigung per ntfy, API-Schlüssel für Skripte: beliebig viele, je mit Namen und Recht
   („Nur lesen“ sieht alle Bereiche und ändert nichts, „Lesen und schreiben“ darf, was ein Administrator darf);
   gespeichert wird nur ein Fingerabdruck, der Schlüssel selbst wird einmal beim Anlegen gezeigt.
+- **Anmeldung über Pocket ID** (oder einen anderen OpenID-Connect-Anbieter), eingerichtet unter *Einstellungen →
+  Sicherheit*: Adresse, Client-ID und Secret eintragen und die dort angezeigte Rücksprungadresse beim Anbieter
+  hinterlegen. Ein Konto mit gleichem Benutzernamen wird verknüpft; Unbekannte bekommen ein einfaches Konto ohne
+  Bereiche oder – abschaltbar – gar keins. Benutzer und Passwort gehen immer weiter, auch wenn der Anbieter ausfällt.
 - **Zugang für KI-Assistenten (MCP).** Der Endpunkt `/api/mcp` spricht das Model Context Protocol (Streamable
   HTTP) und nimmt denselben Schlüssel wie die REST-API als `Authorization: Bearer <Schlüssel>`. Er ist bei einer
   frischen Installation aus; ein Administrator schaltet ihn unter *Einstellungen → Verbindungen* ein. Die Werkzeuge: Bereiche,
