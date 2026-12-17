@@ -7,7 +7,7 @@ Selbst gehostet · Open Source (AGPL-3.0) · Deutsch, Englisch, Französisch, It
 
 <p align="center"><a href="https://worldgate.de/augenblick/"><b>Website</b></a> · <a href="https://worldgate.de/augenblick/handbuch/">Handbuch</a> · <i>English: <a href="README.md">README.md</a></i></p>
 
-![Zeitleiste mit Ordnerbaum, Alben und Kategorien](docs/screenshots/de/01-zeitleiste.jpg)
+![Startseite mit Suche, Zahlen und den neuesten Bildern](docs/screenshots/de/18-startseite.jpg)
 
 ## Warum noch eine Fotoverwaltung?
 
@@ -34,11 +34,13 @@ Die meisten Fotoserver nehmen deine Bilder in eine eigene Ablage und merken sich
 - **Für KI-Assistenten (MCP):** Ein Assistent wie Claude kann über `/api/mcp` suchen, Bilder ansehen und – mit einem Schlüssel, der schreiben darf – Metadaten, Alben und Namen schreiben, verschieben, einsortieren und in den Papierkorb legen. Aus bei einer frischen Installation, eingeschaltet unter *Einstellungen → Verbindungen*.
 - **Immer aktuell:** Was sich ändert – in einem anderen Tab, auf einem anderen Gerät, über die API oder MCP –, zeigt jede offene Seite von selbst. Programme hören auf `/api/events` (Server-Sent Events, nur das Thema, nie ein Bild).
 - **KI, wenn du willst** (Claude, Ollama oder ein anderer OpenAI-kompatibler Dienst): schlägt Beschreibung und Schlagworte vor, benennt eine Erinnerung. Sie schreibt nie von selbst – mit einer Ausnahme, die du selbst startest: den Bestand beschreiben lassen, also jedes Bild ohne Schlagworte, damit die Suche Bilder nach ihrem Inhalt findet („Meer“, „Hochzeit“). Jede dieser Änderungen lässt sich zurücknehmen.
+- **Deine Farbe.** Jedes Konto wählt seine Akzentfarbe unter *Einstellungen → Allgemein* – Himmelblau als Vorgabe, neun weitere zur Wahl, gleich in allen Programmen der [Familien-Suite](https://worldgate.de/familie/).
 - **Vier Sprachen:** Deutsch, Englisch, Französisch, Italienisch – je Konto wählbar.
 
 <table>
-<tr><td><img src="docs/screenshots/de/02-einzelansicht.jpg" alt="Einzelansicht mit allem, was über ein Bild bekannt ist"></td><td><img src="docs/screenshots/de/14-bildbearbeiten.jpg" alt="Bild bearbeiten: zuschneiden, gerade rücken, Licht und Farben"></td></tr>
-<tr><td><img src="docs/screenshots/de/04-karte.jpg" alt="Karte"></td><td><img src="docs/screenshots/de/16-erinnerungen.jpg" alt="Erinnerungen"></td></tr>
+<tr><td><img src="docs/screenshots/de/01-zeitleiste.jpg" alt="Zeitleiste mit Ordnerbaum, Alben und Kategorien"></td><td><img src="docs/screenshots/de/02-einzelansicht.jpg" alt="Einzelansicht mit allem, was über ein Bild bekannt ist"></td></tr>
+<tr><td><img src="docs/screenshots/de/04-karte.jpg" alt="Karte"></td><td><img src="docs/screenshots/de/14-bildbearbeiten.jpg" alt="Bild bearbeiten: zuschneiden, gerade rücken, Licht und Farben"></td></tr>
+<tr><td colspan="2"><img src="docs/screenshots/de/16-erinnerungen.jpg" alt="Erinnerungen"></td></tr>
 </table>
 
 ## Schnellstart mit Docker

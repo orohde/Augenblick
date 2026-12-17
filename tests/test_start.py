@@ -111,6 +111,15 @@ def test_questions_not_to_be_asked_again_follow_the_account(rw):
     assert rw.put("/api/me/prefs", json={"quiet": []}).json()["quiet"] == []
 
 
+
+def test_the_colour_of_the_look_follows_the_account(rw):
+    assert rw.get("/api/me").json()["accent"] == ""
+    assert rw.put("/api/me/prefs", json={"accent": "lagune"}).json()["accent"] == "lagune"
+    assert rw.get("/api/me").json()["accent"] == "lagune"
+    assert rw.put("/api/me/prefs", json={"accent": "pink"}).status_code == 400       # only the colours of palette.css
+    assert rw.get("/api/me/prefs").json()["accent"] == "lagune"
+    assert rw.put("/api/me/prefs", json={"accent": ""}).json()["accent"] == ""
+
 def test_the_filters_of_the_overview_hold_on_the_start_page(admin):
     kinds = {item["kind"] for item in admin.get("/api/start", params={"kind": "video"}).json()["recent"]}
     assert kinds <= {"video"}

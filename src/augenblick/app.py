@@ -105,6 +105,7 @@ class UploadKeyIn(BaseModel):
 class TreePrefs(BaseModel):
     tree_open: list[str] | None = Field(None, max_length=5000)
     language: str | None = Field(None, max_length=5)
+    accent: str | None = Field(None, max_length=20, description="colour of the look: one of palette.css, '' = the app's own")
     pins: list[str] | None = Field(None, max_length=100, description="albums pinned to the start page, in order")
     quiet: list[str] | None = Field(None, max_length=50, description="questions this person no longer wants asked")
 
@@ -780,7 +781,8 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
                 "external": is_external(request),
                 "write": [] if settings.readonly else [a for a in areas if user.can_write(a)],
                 "sorting": bool(index.planner.rules), "sort_modes": prefs.load()["sort_modes"],
-                "language": app.state.user_prefs.get(user.name)["language"]}
+                "language": app.state.user_prefs.get(user.name)["language"],
+                "accent": app.state.user_prefs.get(user.name)["accent"]}
 
     @app.get("/api/me/prefs", tags=["auth"])
     def my_prefs(user: User = Depends(current_user)):
@@ -788,10 +790,15 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
 
     @app.put("/api/me/prefs", tags=["auth"])
     def put_my_prefs(body: TreePrefs, user: User = Depends(current_user)):
-        """What follows the account from device to device: the language of the interface."""
+        """What follows the account from device to device: the language of the interface and the colour of the look."""
         if body.language is not None:
             try:
                 app.state.user_prefs.set_language(user.name, body.language)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if body.accent is not None:
+            try:
+                app.state.user_prefs.set_accent(user.name, body.accent)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
         if body.tree_open is not None:

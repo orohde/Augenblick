@@ -7,7 +7,7 @@ Self-hosted · open source (AGPL-3.0) · German, English, French, Italian</p>
 
 <p align="center"><a href="https://worldgate.de/en/augenblick-en/"><b>Website</b></a> · <a href="https://worldgate.de/en/augenblick-en/manual/">Manual</a> · <i>Deutsch: <a href="README.de.md">README.de.md</a></i></p>
 
-![Timeline with folder tree, albums and categories](docs/screenshots/en/01-zeitleiste.jpg)
+![Start page with search, numbers and the newest pictures](docs/screenshots/en/18-startseite.jpg)
 
 > **The name.** *Augenblick* is German for “moment” – literally the “blink of an eye” (*Auge* eye, *Blick* glance). Said with an exclamation mark it also means “just a moment!”.
 
@@ -36,11 +36,13 @@ Most photo servers take your pictures into a store of their own and keep what yo
 - **For AI assistants (MCP):** an assistant such as Claude can search via `/api/mcp`, look at pictures and – with a key that may write – write metadata, albums and names, move, sort in and put in the trash. Off in a fresh installation, switched on under *Settings → Connections*.
 - **Always up to date:** whatever changes – in another tab, on another device, over the API or MCP – shows in every open page by itself. Programs listen to `/api/events` (Server-Sent Events, only the topic, never a picture).
 - **AI if you want it** (Claude, Ollama or any OpenAI-compatible server): proposes descriptions and keywords, names a memory. It never writes by itself – with one exception you start yourself: letting it describe every picture that has no keywords yet, so that the search finds pictures by what they show (“sea”, “wedding”). Every such change can be undone.
+- **Your colour.** Every account picks its accent colour under *Settings → General* – sky blue by default, nine more to choose from, the same in all apps of the [family suite](https://worldgate.de/en/family/).
 - **Four languages:** German, English, French, Italian – chosen per account.
 
 <table>
-<tr><td><img src="docs/screenshots/en/02-einzelansicht.jpg" alt="Single view with everything known about a picture"></td><td><img src="docs/screenshots/en/14-bildbearbeiten.jpg" alt="Editing a picture: crop, straighten, light and colours"></td></tr>
-<tr><td><img src="docs/screenshots/en/04-karte.jpg" alt="Map"></td><td><img src="docs/screenshots/en/16-erinnerungen.jpg" alt="Memories"></td></tr>
+<tr><td><img src="docs/screenshots/en/01-zeitleiste.jpg" alt="Timeline with folder tree, albums and categories"></td><td><img src="docs/screenshots/en/02-einzelansicht.jpg" alt="Single view with everything known about a picture"></td></tr>
+<tr><td><img src="docs/screenshots/en/04-karte.jpg" alt="Map"></td><td><img src="docs/screenshots/en/14-bildbearbeiten.jpg" alt="Editing a picture: crop, straighten, light and colours"></td></tr>
+<tr><td colspan="2"><img src="docs/screenshots/en/16-erinnerungen.jpg" alt="Memories"></td></tr>
 </table>
 
 ## Quick start with Docker

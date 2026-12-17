@@ -95,6 +95,7 @@ function applyTheme() {
   const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   $('theme-dark').disabled = !dark;
   $('theme-light').disabled = dark;
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';      // for look.css
   $('btn-theme').textContent = { system: '◐', light: '☀', dark: '☾' }[theme];
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
@@ -109,6 +110,31 @@ $('set-theme').addEventListener('change', () => {
   store.set('theme', theme);
   applyTheme();
 });
+
+// The colour of the family look (palette.css), chosen per account; '' keeps the app's own.
+// Remembered in this browser as well, so the page opens in it before the account has answered.
+const APP_ACCENT = '#5aaeff';
+const ACCENTS = [['sonne', '#ffd23f', t('Sonnengelb')], ['mandarine', '#ff8a3d', t('Mandarine')], ['koralle', '#ff6b5b', t('Koralle')],
+  ['lagune', '#3ddbb5', t('Lagune')], ['himmel', '#5aaeff', t('Himmelblau')], ['lavendel', '#a78bfa', t('Lavendel')],
+  ['limette', '#a3e635', t('Limette')], ['salbei', '#8fc7a2', t('Salbei')], ['sand', '#e3c58e', t('Sand')], ['schiefer', '#9aa8c7', t('Schiefer')]];
+let accent = store.get('accent', '');
+function applyAccent(value) {
+  accent = ACCENTS.some(([name]) => name === value) ? value : '';
+  store.set('accent', accent);
+  if (accent) document.documentElement.dataset.accent = accent; else delete document.documentElement.dataset.accent;
+  $('set-accent').querySelectorAll('.lk-swatch').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.accent === accent)));
+}
+$('set-accent').replaceChildren(
+  el('button', { class: 'lk-swatch lk-swatch--std', type: 'button', role: 'radio', style: `--sw:${APP_ACCENT}`, dataset: { accent: '' } }, t('Standard der App')),
+  ...ACCENTS.map(([name, colour, label]) => el('button', { class: 'lk-swatch', type: 'button', role: 'radio', style: `--sw:${colour}`,
+    title: label, 'aria-label': label, dataset: { accent: name } })));
+$('set-accent').addEventListener('click', async (event) => {
+  const button = event.target.closest('.lk-swatch');
+  if (!button) return;
+  applyAccent(button.dataset.accent);
+  try { await api('me/prefs', { method: 'PUT', body: JSON.stringify({ accent }) }); } catch { /* stays in this browser */ }
+});
+applyAccent(accent);
 
 // ----------------------------------------------------------------- login
 
@@ -207,6 +233,7 @@ $('btn-logout').addEventListener('click', async () => {
 async function start() {
   try { State.me = await api('me'); } catch { return; }
   // the language belongs to the account: chosen once, it is the same on every device
+  if (typeof State.me.accent === 'string' && State.me.accent !== accent) applyAccent(State.me.accent);
   if (LANGS.includes(State.me.language) && State.me.language !== LANG) {
     store.set('lang', State.me.language);       // the account's language wins
     if (store.get('lang', null) === State.me.language) { location.reload(); return; }
@@ -527,9 +554,60 @@ async function renderStart() {
   const some = [...all.filter((m) => m.kind === 'back'), ...all.filter((m) => m.kind === 'journey')].slice(0, 4);
   $('start-mem-box').hidden = !some.length;
   $('start-mems').replaceChildren(...some.map(memoryCard));
+  paintHero(data.recent);
+  paintStartAreas();
   layout();
   panel.scrollTop = 0;
 }
+
+// the coloured head of the start page: date, greeting, one search field, a few numbers and the newest prints
+function paintHero(recent) {
+  const now = new Date();
+  $('sh-date').textContent = now.toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' });
+  const name = State.me ? String(State.me.display_name || State.me.name || '').trim().split(/\s+/)[0] : '';
+  const h = now.getHours();
+  const greet = !name ? t('Hallo.') : h < 11 ? t('Guten Morgen, {0}.', [name]) : h < 18 ? t('Hallo, {0}.', [name]) : t('Guten Abend, {0}.', [name]);
+  $('sh-title').textContent = greet;
+  const shelf = State.areas.filter((a) => !a.inbox).reduce((sum, a) => sum + (a.count || 0), 0);
+  const inbox = State.areas.filter((a) => a.inbox).reduce((sum, a) => sum + (a.count || 0), 0);
+  const named = (State.people || []).length;
+  const stats = [el('a', { class: 'lk-stat', href: '#/' }, el('b', {}, number(shelf)), shelf === 1 ? t('Bild') : t('Bilder insgesamt'))];
+  if (inbox) stats.push(el('a', { class: 'lk-stat', href: '#/eingang' }, el('b', {}, number(inbox)), t('im Eingang')));
+  if (named) stats.push(el('span', { class: 'lk-stat' }, el('b', {}, number(named)), named === 1 ? t('Person mit Namen') : t('Personen mit Namen')));
+  $('sh-stats').replaceChildren(...stats);
+  const prints = (recent || []).filter((item) => item.kind !== 'video').slice(0, 3);
+  $('sh-pics').replaceChildren(...prints.map((item) => el('img', { src: thumbUrl(item), alt: '', decoding: 'async' })));
+}
+
+// one tile per area: a click shows the pictures of just that area
+function paintStartAreas() {
+  const shelf = State.areas.filter((a) => !a.inbox);
+  $('start-areasec').hidden = shelf.length < 2;
+  $('start-areas').replaceChildren(...shelf.map((area) => {
+    const colour = AREA_COLORS[State.areas.indexOf(area) % AREA_COLORS.length];
+    return el('button', {
+      class: 'lk-tile', type: 'button', style: `--tile:${colour}`,
+      onclick: () => {
+        State.active = new Set([area.name]);
+        store.set('areas', [...State.active]);
+        renderChips();
+        loadTree(); loadCameras(); loadPlaceNames();
+        location.hash = '#/';
+      },
+    }, el('span', { class: 'lk-tile__dot' }, area.name.slice(0, 1).toUpperCase()),
+      el('span', {}, el('b', {}, area.name), el('small', {}, area.count === 1 ? t('1 Bild') : t('{0} Bilder', [number(area.count || 0)]))));
+  }));
+}
+
+$('sh-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const q = $('sh-q').value.trim();
+  if (!q) return;
+  $('sh-q').value = '';
+  $('search').value = q;
+  State.q = q;
+  location.hash = '#/';
+});
 $('start-recent').addEventListener('click', (event) => {
   const button = event.target.closest('.tile');
   if (button) openViewer(button.dataset.key, null, Start.recent);

@@ -1,0 +1,38 @@
+/* The colours an account may choose for the family look (Einstellungen → Allgemein → Farbe).
+   The same file in Dran!, Wissen!, Ordnung!, Augenblick! and Funk!: change it in all of them.
+   Without data-accent on <html> the app keeps its own colour from look.css. No pink, by request. */
+
+:root[data-accent=sonne]    { --lk-acc: #ffd23f; --lk-acc-ink: #3d3000; --lk-acc-soft: #fff6cc; }
+:root[data-accent=mandarine]{ --lk-acc: #ff8a3d; --lk-acc-ink: #4a1f00; --lk-acc-soft: #ffeadb; }
+:root[data-accent=koralle]  { --lk-acc: #ff6b5b; --lk-acc-ink: #4a0d06; --lk-acc-soft: #ffe2de; }
+:root[data-accent=lagune]   { --lk-acc: #3ddbb5; --lk-acc-ink: #0b3d33; --lk-acc-soft: #dcf6ee; }
+:root[data-accent=himmel]   { --lk-acc: #5aaeff; --lk-acc-ink: #0a2a5c; --lk-acc-soft: #deedff; }
+:root[data-accent=lavendel] { --lk-acc: #a78bfa; --lk-acc-ink: #23125c; --lk-acc-soft: #ede7ff; }
+:root[data-accent=limette]  { --lk-acc: #a3e635; --lk-acc-ink: #1f3a05; --lk-acc-soft: #eefbd6; }
+:root[data-accent=salbei]   { --lk-acc: #8fc7a2; --lk-acc-ink: #143322; --lk-acc-soft: #e5f1e9; }
+:root[data-accent=sand]     { --lk-acc: #e3c58e; --lk-acc-ink: #3b2c0c; --lk-acc-soft: #f6eedd; }
+:root[data-accent=schiefer] { --lk-acc: #9aa8c7; --lk-acc-ink: #1a2440; --lk-acc-soft: #e8ecf5; }
+
+:root[data-accent=sonne][data-theme=dark]     { --lk-acc-soft: #3d3410; }
+:root[data-accent=mandarine][data-theme=dark] { --lk-acc-soft: #45291a; }
+:root[data-accent=koralle][data-theme=dark]   { --lk-acc-soft: #46201c; }
+:root[data-accent=lagune][data-theme=dark]    { --lk-acc-soft: #173b34; }
+:root[data-accent=himmel][data-theme=dark]    { --lk-acc-soft: #18324f; }
+:root[data-accent=lavendel][data-theme=dark]  { --lk-acc-soft: #2e2650; }
+:root[data-accent=limette][data-theme=dark]   { --lk-acc-soft: #2a3a17; }
+:root[data-accent=salbei][data-theme=dark]    { --lk-acc-soft: #22352a; }
+:root[data-accent=sand][data-theme=dark]      { --lk-acc-soft: #3a3122; }
+:root[data-accent=schiefer][data-theme=dark]  { --lk-acc-soft: #2a3043; }
+
+/* the choice in the settings: one round button per colour */
+.lk-swatches { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.lk-swatch { width: 2.1rem; height: 2.1rem; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--sw);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); transition: transform .1s; }
+.lk-swatch:hover { transform: scale(1.1); }
+.lk-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--sapBackgroundColor, #fff), 0 0 0 4px var(--sapTextColor, #1d2d3e); }
+.lk-swatch:focus-visible { outline: 2px solid var(--sapContent_FocusColor, #0070f2); outline-offset: 3px; }
+.lk-swatch--std { width: auto; padding: 0 .8rem 0 .35rem; border-radius: 99px; display: inline-flex; align-items: center; gap: .4rem;
+  background: var(--sapButton_Background, #fff); color: var(--sapButton_TextColor, #0064d9); font: inherit; font-size: .85rem;
+  box-shadow: inset 0 0 0 1px var(--sapButton_BorderColor, #bcc3ca); }
+.lk-swatch--std::before { content: ""; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--sw); }
+.lk-swatch--std:hover { transform: none; }

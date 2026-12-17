@@ -1,7 +1,7 @@
 """Per-person view settings that follow the account, not the browser.
 
 Kept in ``prefs.json`` in the data folder, one entry per user name: the language of the
-interface, the albums pinned to the start page and the questions not to be asked again. (Taken over from Ordnung!, which also keeps the expanded folders of its tree here.)
+interface, the colour of the family look, the albums pinned to the start page and the questions not to be asked again. (Taken over from Ordnung!, which also keeps the expanded folders of its tree here.)
 """
 
 from __future__ import annotations
@@ -15,6 +15,8 @@ LANGUAGES = ("de", "en", "fr", "it")
 MAX_PATHS = 5000
 MAX_PATH_LEN = 1000
 MAX_PINS = 100
+# the colours of palette.css; "" keeps the app's own
+ACCENTS = ("", "sonne", "mandarine", "koralle", "lagune", "himmel", "lavendel", "limette", "salbei", "sand", "schiefer")
 
 
 class PrefsStore:
@@ -38,7 +40,7 @@ class PrefsStore:
     def get(self, user: str) -> dict:
         with self._lock:
             p = self._load().get(user, {})
-        return {"tree_open": list(p.get("tree_open", [])), "language": p.get("language", ""),
+        return {"tree_open": list(p.get("tree_open", [])), "language": p.get("language", ""), "accent": p.get("accent", ""),
                 "pins": list(p.get("pins", [])), "quiet": list(p.get("quiet", []))}
 
     def set_pins(self, user: str, albums: list[str]) -> list[str]:
@@ -67,6 +69,16 @@ class PrefsStore:
             users.setdefault(user, {})["language"] = language
             self._save(users)
         return language
+
+    def set_accent(self, user: str, accent: str) -> str:
+        """The colour of the family look this person chose; "" is the app's own."""
+        if accent not in ACCENTS:
+            raise ValueError("unknown colour")
+        with self._lock:
+            users = self._load()
+            users.setdefault(user, {})["accent"] = accent
+            self._save(users)
+        return accent
 
     def set_tree_open(self, user: str, paths: list[str]) -> list[str]:
         clean = sorted({str(p) for p in paths if p and len(str(p)) <= MAX_PATH_LEN})[:MAX_PATHS]

@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="vendor/fundamental.css">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="look.css">
+  <link rel="stylesheet" href="palette.css">
 </head>
 <body>
 
@@ -146,6 +148,19 @@
           <p id="mem-text" class="mem-text" hidden></p>
           <div id="memories" class="memories" hidden></div>
           <div id="start" class="start" hidden>
+            <header class="lk-hero">
+              <div id="sh-pics" class="lk-hero__pics" aria-hidden="true"></div>
+              <div class="lk-hero__in">
+                <div id="sh-date" class="lk-hero__date"></div>
+                <h1 id="sh-title" class="lk-hero__title"></h1>
+                <p class="lk-hero__claim">Was möchtest du sehen?</p>
+                <form id="sh-form" class="lk-ask" role="search">
+                  <input id="sh-q" class="lk-ask__in" type="search" autocomplete="off" placeholder="Ort, Person, Jahr …">
+                  <button class="lk-ask__btn" type="submit" title="Suchen">&#8594;</button>
+                </form>
+                <div id="sh-stats" class="lk-stats"></div>
+              </div>
+            </header>
             <section class="start-section">
               <div class="start-head">
                 <h3>Angepinnte Alben</h3>
@@ -162,6 +177,10 @@
               </div>
               <div id="start-recent" class="month__grid start-recent"></div>
               <p id="start-norecent" class="start-hint" hidden>Noch keine Bilder.</p>
+            </section>
+            <section id="start-areasec" class="start-section" hidden>
+              <div class="start-head"><h3>Bereiche</h3></div>
+              <div id="start-areas" class="lk-tiles"></div>
             </section>
             <section id="start-mem-box" class="start-section" hidden>
               <div class="start-head">
@@ -245,6 +264,11 @@
                 </select>
               </div>
               <p class="set-hint">Gilt für diesen Browser. Der Knopf oben in der Leiste schaltet ebenfalls um.</p>
+            </div>
+            <div class="set-row">
+              <span class="fd-form-label">Farbe</span>
+              <div class="set-field"><div id="set-accent" class="lk-swatches" role="radiogroup" aria-label="Farbe"></div></div>
+              <p class="set-hint">Die Farbe der Leiste, der Startseite und der Auswahl. Gilt für dieses Konto auf allen Geräten.</p>
             </div>
             <div class="set-row">
               <span class="fd-form-label">Rückfragen</span>
