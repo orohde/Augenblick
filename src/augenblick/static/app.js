@@ -216,7 +216,7 @@ $('setup-form').addEventListener('submit', async (event) => {
     $('setup-pass').value = $('setup-pass2').value = '';
     start();
   } catch (err) {
-    error.textContent = err.message.includes('too short') ? t('Das Passwort braucht mindestens 12 Zeichen.')
+    error.textContent = err.message.includes('password too short') ? t('Das Passwort ist zu kurz (mindestens {0} Zeichen).', [PW_MIN])
       : err.message.includes('invalid user name') ? t('Der Benutzername darf nur Kleinbuchstaben, Ziffern, Punkt, Strich enthalten.')
       : t('Das hat nicht geklappt: {0}', [err.message]);
     error.hidden = false;
@@ -230,8 +230,16 @@ $('btn-logout').addEventListener('click', async () => {
 
 // ----------------------------------------------------------------- start
 
+let PW_MIN = 8;          // shortest new password, set under Settings → Security
+function passwordRule(min) {
+  PW_MIN = min;
+  for (const id of ['pw-new', 'pw-new2', 'usr-pass']) $(id).minLength = min;
+  $('pw-hint').textContent = t('Mindestlänge: {0} Zeichen. Andere Geräte werden danach abgemeldet.', [min]);
+}
+
 async function start() {
   try { State.me = await api('me'); } catch { return; }
+  passwordRule(State.me.min_password);
   // the language belongs to the account: chosen once, it is the same on every device
   if (typeof State.me.accent === 'string' && State.me.accent !== accent) applyAccent(State.me.accent);
   if (LANGS.includes(State.me.language) && State.me.language !== LANG) {
@@ -385,6 +393,9 @@ function renderChips() {
   const box = $('area-chips');
   box.replaceChildren();
   box.hidden = !State.areas.length || State.inbox;
+  const shelf = shelfNames();
+  if (shelf.length > MANY_AREAS) { box.append(areaButton(shelf)); return; }
+  AreaMenu.close();
   State.areas.forEach((area, i) => {
     if (area.inbox) return;
     box.append(el('button', {
@@ -394,13 +405,102 @@ function renderChips() {
         if (State.active.has(area.name)) State.active.delete(area.name); else State.active.add(area.name);
         if (!State.active.size) State.active.add(area.name);
         store.set('areas', [...State.active]);
-        if (State.folder && !State.active.has(State.folder.split('/')[0])) State.folder = '';
-        renderChips();
-        loadTree(); loadCameras(); loadPlaceNames(); reload();
+        areasSwitched();
       },
     }, el('span', { class: 'chip__dot' }), area.name));
   });
 }
+function areasSwitched() {
+  if (State.folder && !State.active.has(State.folder.split('/')[0])) State.folder = '';
+  renderChips();
+  loadTree(); loadCameras(); loadPlaceNames(); reload();
+}
+
+// Whoever keeps a folder per outing right below the photo folder has a hundred areas and more. A button for each
+// would leave no room for the pictures, so from here on a single one opens a list with a search field.
+const MANY_AREAS = 8;
+function areaButton(shelf) {
+  const on = shelf.filter((name) => State.active.has(name));
+  const text = on.length === shelf.length ? t('Alle Bereiche') : on.length === 1 ? on[0] : t('{0} von {1} Bereichen', [number(on.length), number(shelf.length)]);
+  return el('button', { id: 'btn-areas', class: 'chip chip--menu', type: 'button', 'aria-pressed': 'true', 'aria-haspopup': 'dialog', title: text,
+    'aria-expanded': String(!$('area-menu').hidden), onclick: () => ($('area-menu').hidden ? AreaMenu.open() : AreaMenu.close()) },
+  el('span', { class: 'chip__text' }, text), el('span', { class: 'chip__more', 'aria-hidden': 'true' }, '▾'));
+}
+const AreaMenu = {
+  picked: new Set(), timer: 0,
+  open() {
+    this.picked = new Set(State.active);
+    $('area-search').value = '';
+    this.list();
+    const menu = $('area-menu');
+    menu.hidden = false;
+    this.place();
+    menu.querySelector('.area-menu__list').scrollTop = 0;
+    $('btn-areas').setAttribute('aria-expanded', 'true');
+    $('area-search').focus();
+  },
+  place() {
+    const at = $('btn-areas').getBoundingClientRect();
+    const menu = $('area-menu');
+    menu.style.left = Math.max(8, Math.min(at.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+    menu.style.top = at.bottom + 4 + 'px';
+    menu.style.maxHeight = Math.max(200, window.innerHeight - at.bottom - 16) + 'px';
+  },
+  close() {
+    if ($('area-menu').hidden) return;
+    $('area-menu').hidden = true;
+    if ($('btn-areas')) $('btn-areas').setAttribute('aria-expanded', 'false');
+    if (this.timer) this.apply();
+  },
+  found() {
+    const q = $('area-search').value.trim().toLocaleLowerCase();
+    return State.areas.filter((area) => !area.inbox && (!q || area.name.toLocaleLowerCase().includes(q)));
+  },
+  list() {
+    const found = this.found();
+    $('area-list').replaceChildren(...found.map((area) => el('label', { class: 'area-row' },
+      el('input', { type: 'checkbox', checked: this.picked.has(area.name), onchange: (event) => {
+        if (event.target.checked) this.picked.add(area.name); else this.picked.delete(area.name);
+        this.changed();
+      } }),
+      el('span', { class: 'area-row__name' }, area.name), el('small', {}, number(area.count || 0)))));
+    $('area-none').hidden = found.length > 0;
+    $('area-hint').hidden = this.picked.size > 0;
+  },
+  tick(on) {          // all or none – of those the search has left over
+    for (const area of this.found()) if (on) this.picked.add(area.name); else this.picked.delete(area.name);
+    this.list();
+    this.changed();
+  },
+  changed() {         // several ticks in a row go out as one
+    $('area-hint').hidden = this.picked.size > 0;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.apply(), 400);
+  },
+  apply() {
+    clearTimeout(this.timer);
+    this.timer = 0;
+    if (!this.picked.size) return;          // nothing ticked shows nothing: wait for the first tick
+    const shelf = shelfNames();
+    State.active = new Set(shelf.filter((name) => this.picked.has(name)));
+    store.set('areas', State.active.size === shelf.length ? null : [...State.active]);     // all: new folders are in, too
+    areasSwitched();
+  },
+};
+$('area-search').addEventListener('input', () => AreaMenu.list());
+$('area-all').addEventListener('click', () => AreaMenu.tick(true));
+$('area-no').addEventListener('click', () => AreaMenu.tick(false));
+document.addEventListener('pointerdown', (event) => {
+  if (!event.target.closest('#area-menu, #btn-areas')) AreaMenu.close();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || $('area-menu').hidden) return;
+  event.stopPropagation();
+  AreaMenu.close();
+  if ($('btn-areas')) $('btn-areas').focus();
+}, true);
+window.addEventListener('resize', () => { if (!$('area-menu').hidden && $('btn-areas')) AreaMenu.place(); });
+window.addEventListener('hashchange', () => AreaMenu.close());
 
 // ----------------------------------------------------------------- tree
 
@@ -583,7 +683,11 @@ function paintHero(recent) {
 function paintStartAreas() {
   const shelf = State.areas.filter((a) => !a.inbox);
   $('start-areasec').hidden = shelf.length < 2;
-  $('start-areas').replaceChildren(...shelf.map((area) => {
+  const many = shelf.length > MANY_AREAS && !Start.allAreas;       // the largest ones, the rest on demand
+  const shown = many ? [...shelf].sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, MANY_AREAS) : shelf;
+  $('start-moreareas').hidden = !many;
+  $('start-moreareas').textContent = t('Alle {0} Bereiche zeigen', [number(shelf.length)]);
+  $('start-areas').replaceChildren(...shown.map((area) => {
     const colour = AREA_COLORS[State.areas.indexOf(area) % AREA_COLORS.length];
     return el('button', {
       class: 'lk-tile', type: 'button', style: `--tile:${colour}`,
@@ -599,6 +703,7 @@ function paintStartAreas() {
   }));
 }
 
+$('start-moreareas').addEventListener('click', () => { Start.allAreas = true; paintStartAreas(); });
 $('sh-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const q = $('sh-q').value.trim();
@@ -2340,7 +2445,7 @@ $('pw-form').addEventListener('submit', async (event) => {
     event.target.reset();
     message(msg, t('Passwort geändert.'));
   } catch (err) {
-    message(msg, PASSWORD_ERRORS[err.message] || (err.message.includes('too short') ? t('Mindestens 12 Zeichen.') : err.message), true);
+    message(msg, PASSWORD_ERRORS[err.message] || explain(err.message), true);
   }
 });
 
@@ -2437,7 +2542,7 @@ function editUser(u) {
   $('usr-display').value = u ? u.display_name : '';
   $('usr-pass').value = '';
   $('usr-pass').required = !u;
-  $('usr-pass').placeholder = u ? t('leer lassen = unverändert') : t('mindestens 12 Zeichen');
+  $('usr-pass').placeholder = u ? t('leer lassen = unverändert') : t('mindestens {0} Zeichen', [PW_MIN]);
   $('usr-admin').checked = u ? u.is_admin : false;
   $('usr-signout').checked = false;
   $('usr-reset-totp').checked = false;
@@ -2588,6 +2693,8 @@ async function loadSecurity() {
   $('sec-nets-here').textContent = t('Deine Adresse gerade: {0} ({1}).', [security.client_ip, State.me.external ? t('zählt als außen') : t('zählt als Heimnetz')]);
   $('sec-ext').checked = security.require_2fa_external;
   $('sec-int').checked = security.require_2fa_internal;
+  $('sec-min').value = security.min_password;
+  passwordRule(security.min_password);
   $('sec-url').value = security.ntfy_url;
   $('sec-token').value = '';
   $('sec-token').placeholder = security.has_ntfy_token ? t('gespeichert – leer lassen = unverändert') : 'tk_…';
@@ -2617,6 +2724,7 @@ async function saveSecurity(extra = {}) {
     internal_networks: $('sec-nets').value.trim(),
     require_2fa_external: $('sec-ext').checked,
     require_2fa_internal: $('sec-int').checked,
+    min_password: Number($('sec-min').value),
     ntfy_url: $('sec-url').value.trim(),
     notify_external_login: $('sec-n-ext').checked,
     notify_lockout: $('sec-n-lock').checked,
@@ -2922,7 +3030,7 @@ const PROBLEMS = [
   ['this kind of film', t('Nur MOV- und MP4-Videos lassen sich ändern, ältere Formate wie MPG oder AVI nicht.')],
   ['ffmpeg is not installed', t('Zum Prüfen von Videos fehlt ffmpeg, das Video ist unverändert.')],
   ['only pictures', t('Videos lassen sich noch nicht ändern.')],
-  ['raw files', t('Rohdateien (DNG) bleiben so, wie die Kamera sie geschrieben hat.')],
+  ['raw files', t('Rohdateien bleiben so, wie die Kamera sie geschrieben hat.')],
   ['only pictures can be worked on', t('Bearbeiten geht nur bei Fotos – nicht bei Videos, Rohdateien und GIFs.')],
   ['nothing to change', t('Es ist nichts verändert.')],
   ['the original of this picture', t('Das Original zu diesem Bild liegt nicht mehr daneben – von hier aus lässt es sich nicht neu bearbeiten.')],
@@ -2973,7 +3081,6 @@ const PROBLEMS = [
   ['second factor already on', t('Der zweite Faktor ist schon eingeschaltet.')],
   ['set up your own second factor first', t('Richte zuerst für dein eigenes Konto einen zweiten Faktor ein.')],
   ['would no longer count as home', t('Deine eigene Adresse würde dann nicht mehr als Heimnetz zählen.')],
-  ['too short', t('Das Passwort braucht mindestens 12 Zeichen.')],
   ['user exists', t('Den Benutzer gibt es schon.')],
   ['invalid user name', t('Der Anmeldename darf nur Kleinbuchstaben, Ziffern, Punkt und Strich enthalten.')],
   ['cannot delete yourself', t('Du kannst dich nicht selbst löschen.')],
@@ -2997,6 +3104,7 @@ const PROBLEMS = [
 ];
 function explain(detail) {
   const text = String(detail);
+  if (text.startsWith('password too short')) return t('Das Passwort ist zu kurz (mindestens {0} Zeichen).', [PW_MIN]);
   for (const [start, german] of PROBLEMS) if (text.includes(start)) return german;
   if (text.startsWith('check failed')) return t('Die Prüfung nach dem Schreiben ist gescheitert, das Bild ist unverändert. ({0})', [text]);
   return text;

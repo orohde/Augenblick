@@ -45,10 +45,10 @@
       <label class="fd-form-label" for="setup-name">Anzeigename</label>
       <input class="fd-input" id="setup-name" autocomplete="name">
       <label class="fd-form-label" for="setup-pass">Passwort</label>
-      <input class="fd-input" id="setup-pass" type="password" autocomplete="new-password" minlength="12" required>
+      <input class="fd-input" id="setup-pass" type="password" autocomplete="new-password" minlength="8" required>
       <label class="fd-form-label" for="setup-pass2">Passwort wiederholen</label>
-      <input class="fd-input" id="setup-pass2" type="password" autocomplete="new-password" minlength="12" required>
-      <p class="field-hint">Mindestens 12 Zeichen.</p>
+      <input class="fd-input" id="setup-pass2" type="password" autocomplete="new-password" minlength="8" required>
+      <p class="field-hint">Mindestens 8 Zeichen. Ist die App aus dem Internet erreichbar, nimm lieber ein längeres und richte danach unter Mein Konto den zweiten Faktor ein.</p>
       <p id="setup-error" class="login__error" hidden></p>
       <button class="fd-button fd-button--emphasized" type="submit">Konto anlegen</button>
     </form>
@@ -181,6 +181,7 @@
             <section id="start-areasec" class="start-section" hidden>
               <div class="start-head"><h3>Bereiche</h3></div>
               <div id="start-areas" class="lk-tiles"></div>
+              <button id="start-moreareas" class="fd-button" type="button" hidden></button>
             </section>
             <section id="start-mem-box" class="start-section" hidden>
               <div class="start-head">
@@ -291,12 +292,12 @@
               </div>
               <div class="set-row">
                 <label class="fd-form-label" for="pw-new">Neues Passwort</label>
-                <div class="set-field"><input class="fd-input set-wide" id="pw-new" type="password" autocomplete="new-password" minlength="12" required></div>
+                <div class="set-field"><input class="fd-input set-wide" id="pw-new" type="password" autocomplete="new-password" minlength="8" required></div>
               </div>
               <div class="set-row">
                 <label class="fd-form-label" for="pw-new2">Neues Passwort wiederholen</label>
-                <div class="set-field"><input class="fd-input set-wide" id="pw-new2" type="password" autocomplete="new-password" minlength="12" required></div>
-                <p class="set-hint">Mindestens zwölf Zeichen. Andere Geräte werden danach abgemeldet.</p>
+                <div class="set-field"><input class="fd-input set-wide" id="pw-new2" type="password" autocomplete="new-password" minlength="8" required></div>
+                <p class="set-hint" id="pw-hint"></p>
               </div>
               <div class="set-actions">
                 <button class="fd-button fd-button--emphasized" type="submit">Passwort ändern</button>
@@ -609,7 +610,7 @@
             </div>
             <div class="set-row">
               <label class="fd-form-label" for="usr-pass">Passwort</label>
-              <div class="set-field"><input class="fd-input set-wide" id="usr-pass" type="password" autocomplete="new-password" minlength="12"></div>
+              <div class="set-field"><input class="fd-input set-wide" id="usr-pass" type="password" autocomplete="new-password" minlength="8"></div>
             </div>
             <div class="set-row set-row--check">
               <label class="fd-form-label" for="usr-admin">Administrator</label>
@@ -821,6 +822,11 @@
               <label class="fd-form-label" for="sec-int">Zweiten Faktor auch im Heimnetz verlangen</label>
               <div class="set-field"><input type="checkbox" id="sec-int"></div>
               <p class="set-hint">Sonst reicht zu Hause das Passwort. Von außen fragt Augenblick! immer nach dem Code, wenn ein Konto einen zweiten Faktor hat.</p>
+            </div>
+            <div class="set-row">
+              <label class="fd-form-label" for="sec-min">Mindestlänge für Passwörter</label>
+              <div class="set-field"><input class="fd-input set-num" id="sec-min" type="number" min="1" max="64" step="1" required></div>
+              <p class="set-hint">Gilt für neue Passwörter, bestehende bleiben gültig. Ist Augenblick! aus dem Internet erreichbar, sind lange Passwörter und ein zweiter Faktor ratsam.</p>
             </div>
 
             <div class="set-sub">
@@ -1299,6 +1305,13 @@
   </dialog>
 
   <div id="tree-menu" class="ctx-menu" role="menu" hidden></div>
+  <div id="area-menu" class="ctx-menu area-menu" role="dialog" aria-label="Bereiche" hidden>
+    <input id="area-search" class="fd-input" type="search" placeholder="Bereich suchen" aria-label="Bereich suchen" autocomplete="off">
+    <div class="area-menu__tools"><button id="area-all" type="button">Alle</button><button id="area-no" type="button">Keine</button></div>
+    <p id="area-hint" class="area-menu__note" hidden>Hake mindestens einen Bereich an.</p>
+    <div id="area-list" class="area-menu__list"></div>
+    <p id="area-none" class="area-menu__note" hidden>Kein Bereich heißt so.</p>
+  </div>
   <script src="vendor/leaflet/leaflet.js"></script>
   <script src="i18n.js"></script>
   <script src="i18n-en.js"></script>

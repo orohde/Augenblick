@@ -61,3 +61,18 @@ def test_names_the_app_acts_under_are_not_for_people(admin):
     from conftest import PASSWORD
     for name in ("api", "upload", "API"):
         assert admin.post("/api/users", json={"name": name, "password": PASSWORD}).status_code == 400, name
+
+
+def test_shortest_password_can_be_set(admin):
+    def new(name, password):
+        return admin.post("/api/users", json={"name": name, "password": password})
+    assert admin.get("/api/me").json()["min_password"] == 8
+    assert new("kurz", "sieben7").status_code == 400
+    assert new("lang", "achtacht").status_code == 201
+    assert admin.put("/api/security", json={"min_password": 4}).json()["min_password"] == 4
+    assert admin.get("/api/me").json()["min_password"] == 4
+    assert new("kurz", "abc").json()["detail"] == "password too short (min. 4)"
+    assert new("kurz", "abcd").status_code == 201
+    assert admin.patch("/api/users/kurz", json={"password": "abc"}).status_code == 400
+    for wrong in (0, 65):
+        assert admin.put("/api/security", json={"min_password": wrong}).status_code == 400

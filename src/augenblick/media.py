@@ -22,13 +22,18 @@ try:  # HEIC from phones; optional so the tests run without it
 except ImportError:  # pragma: no cover
     pass
 
-IMAGE_EXT = {"jpg", "jpeg", "png", "heic", "heif", "webp", "tif", "tiff", "gif", "dng"}
-RAW_EXT = ("dng",)      # the phone's raw files: shown through the finished picture they carry, never written to
+# raw files of cameras (Canon, Nikon, Fujifilm, Sony, Panasonic, Olympus/OM, Pentax, Samsung)
+CAMERA_EXT = ("raf", "cr2", "cr3", "nef", "nrw", "arw", "rw2", "orf", "pef", "srw")
+RAW_EXT = ("dng", *CAMERA_EXT)      # shown through the finished picture they carry, never written to
+IMAGE_EXT = {"jpg", "jpeg", "png", "heic", "heif", "webp", "tif", "tiff", "gif", *RAW_EXT}
 VIDEO_EXT = {"mov", "mp4", "m4v", "avi", "mts", "3gp", "mpg", "mpeg"}
 MEDIA_TYPES = {
     "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "heic": "image/heic", "heif": "image/heif",
     "webp": "image/webp", "tif": "image/tiff", "tiff": "image/tiff", "gif": "image/gif", "dng": "image/x-adobe-dng",
     "mov": "video/quicktime", "mp4": "video/mp4", "m4v": "video/mp4", "avi": "video/x-msvideo",
+    "raf": "image/x-fuji-raf", "cr2": "image/x-canon-cr2", "cr3": "image/x-canon-cr3", "nef": "image/x-nikon-nef",
+    "nrw": "image/x-nikon-nrw", "arw": "image/x-sony-arw", "rw2": "image/x-panasonic-rw2",
+    "orf": "image/x-olympus-orf", "pef": "image/x-pentax-pef", "srw": "image/x-samsung-srw",
     "mts": "video/mp2t", "3gp": "video/3gpp", "mpg": "video/mpeg", "mpeg": "video/mpeg",
 }
 THUMB_EDGE = 480
@@ -497,8 +502,87 @@ def read_xmp(packet: bytes | str | None) -> dict:
     return found
 
 
-def read_image(data: bytes) -> tuple[Image.Image, dict]:
+_RAW_PICTURES = ("JpgFromRaw", "PreviewImage", "OtherImage")
+_RAW_TAGS = ("Orientation", "DateTimeOriginal", "CreateDate", "Make", "Model", "ImageDescription", "Artist",
+             "Composite:GPSLatitude", "Composite:GPSLongitude", "XMP")
+RAW_SMALL = 1000            # a DNG whose first picture is smaller than this carries a better one further in
+
+
+def _unbase(value) -> bytes:
+    """Binary data as exiftool puts it into JSON."""
+    if isinstance(value, str) and value.startswith("base64:"):
+        try:
+            return base64.b64decode(value[7:])
+        except ValueError:
+            pass
+    return b""
+
+
+def read_raw(data: bytes) -> tuple[Image.Image, dict]:
+    """The finished picture inside a raw file, the right way up, and what the file says about itself.
+    Every camera puts one there for its own screen; exiftool knows where. Nothing is developed here."""
+    tool = shutil.which("exiftool")
+    if not tool:
+        raise ValueError("raw files need exiftool")
+    done = subprocess.run([tool, "-j", "-n", "-b", "-a", "-G1", *(f"-{tag}" for tag in (*_RAW_PICTURES, *_RAW_TAGS)), "-"],
+                          input=data, capture_output=True, timeout=120)
+    try:
+        found = {}          # name -> every value of that name; a file may hold several pictures, small ones first
+        for name, value in json.loads(done.stdout.decode("utf-8", "replace"))[0].items():
+            found.setdefault(name.rpartition(":")[2], []).append(value)
+    except (ValueError, IndexError) as exc:
+        raise ValueError("not a raw file exiftool can read") from exc
+    tags = {name: values[0] for name, values in found.items()}      # the main directory comes first
+    pictures = [data for name in _RAW_PICTURES for data in map(_unbase, found.get(name, [])) if data[:2] == b"\xff\xd8"]
+    if not pictures:
+        raise ValueError("no picture inside this raw file")
+    image = Image.open(io.BytesIO(max(pictures, key=len)))
+    turn = tags.get("Orientation")
+    if turn in range(2, 9) and not (turn >= 5 and image.height > image.width):      # upright already: some cameras do
+        profile = image.info.get("icc_profile")
+        image.getexif()[0x0112] = turn
+        image = ImageOps.exif_transpose(image)
+        if profile:
+            image.info["icc_profile"] = profile
+    elif image.getexif().get(0x0112, 1) != 1:
+        image.getexif()[0x0112] = 1
+    meta: dict = {"width": image.width, "height": image.height, "orientation": 1,
+                  "make": _text(str(tags.get("Make") or "")), "model": _text(str(tags.get("Model") or "")),
+                  "description": _text(str(tags.get("ImageDescription") or "")),
+                  "creator": clean_creator(_text(str(tags.get("Artist") or ""))),
+                  "taken": _exif_date(tags.get("DateTimeOriginal")) or _exif_date(tags.get("CreateDate"))}
+    lat, lon = tags.get("GPSLatitude"), tags.get("GPSLongitude")
+    if all(isinstance(v, (int, float)) for v in (lat, lon)) and (lat, lon) != (0, 0) and abs(lat) <= 90 and abs(lon) <= 180:
+        meta["lat"], meta["lon"] = round(float(lat), 7), round(float(lon), 7)
+    xmp = read_xmp(_unbase(tags.get("XMP")) or None)
+    for key in ("description", "creator"):
+        meta[key] = meta[key] or xmp.get(key, "")
+    meta.update({"keywords": xmp.get("keywords", []), "albums": xmp.get("albums", []), "rating": xmp.get("rating", 0),
+                 "regions": [], "people": [], "source": "", "recipe": {}, "live": ""})
+    return image, meta
+
+
+def open_image(data: bytes, ext: str = "") -> Image.Image:
+    """A picture file, opened to be looked at; for a raw file the picture it carries."""
+    return read_image(data, ext)[0] if ext in RAW_EXT else Image.open(io.BytesIO(data))
+
+
+def read_image(data: bytes, ext: str = "") -> tuple[Image.Image, dict]:
     """Open a picture and collect what its metadata says."""
+    if ext in CAMERA_EXT:
+        return read_raw(data)
+    if ext == "dng":        # the phone's opens like any TIFF; others keep only a stamp in front, or nothing Pillow knows
+        try:
+            stamp = max(Image.open(io.BytesIO(data)).size)
+        except Exception:
+            return read_raw(data)
+        if stamp < RAW_SMALL:
+            try:
+                found = read_raw(data)
+                if max(found[0].size) > stamp:
+                    return found
+            except (ValueError, OSError, subprocess.SubprocessError):
+                pass        # then the stamp is all there is
     image = Image.open(io.BytesIO(data))
     meta: dict = {"width": image.width, "height": image.height, "orientation": 1}
     try:
@@ -819,10 +903,10 @@ def examine(root: Path, rel: str, thumbs: Path) -> dict:
         data = path.read_bytes()
         record["hash"] = image_hash(data, ext)
         try:
-            image, meta = read_image(data)
+            image, meta = read_image(data, ext)
             record.update({k: v for k, v in meta.items() if v is not None})
             target = cache_path(thumbs, record["hash"], record["orientation"])
-            if not target.exists():
+            if not target.exists() or ext in RAW_EXT:       # a raw file may have shown a mere stamp before
                 store(target, render(image, THUMB_EDGE))
         except Exception as exc:  # unreadable picture: keep it in the index, say why
             record["error"] = f"{type(exc).__name__}: {exc}"[:300]

@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
-from .media import examine, kind_of
+from .media import RAW_EXT, examine, kind_of
 
 log = logging.getLogger("augenblick.index")
 
@@ -69,7 +69,8 @@ REREAD = {"people": "1", "live": "kind = 'video' OR make = 'Apple'", "source": "
 # The short film of a Live Photo is part of the photo while the two lie in one folder: it is not shown on its own.
 # The same holds for the original of a picture worked on here: it stands behind the picture made from it.
 # what is read from a file changed for these: they are looked at once more, each kind of change once
-AGAIN = {"heif-regions": "ext IN ('heic', 'heif', 'avif') AND regions != ''"}
+AGAIN = {"heif-regions": "ext IN ('heic', 'heif', 'avif') AND regions != ''",
+         "dng-stamp": "ext = 'dng' AND (error != '' OR max(width, height) < 1000)"}
 SHOWN = ("NOT (kind = 'video' AND live != '' AND EXISTS (SELECT 1 FROM photos still WHERE still.live = photos.live "
          "AND still.kind = 'image' AND still.folder = photos.folder)) "
          "AND NOT EXISTS (SELECT 1 FROM photos made WHERE made.source = photos.hash AND made.folder = photos.folder)")
@@ -89,7 +90,7 @@ AUTO = {
                                "AND (width >= 2 * height OR height >= 2 * width) "
                                "AND max(width, height) >= 1500"),      # a small strip is a cut-out, not a wide view
     "favoriten": ("Favoriten", f"rating >= {FAVOURITE}"),
-    "raw": ("RAW", "ext = 'dng'"),
+    "raw": ("RAW", f"ext IN ({', '.join(repr(ext) for ext in RAW_EXT)})"),
     "heute": ("An diesem Tag", "substr(taken, 6, 5) = ? AND substr(taken, 1, 4) < ?"),
     "neu": ("Neu hinzugekommen", "hash IN (SELECT digest FROM seen WHERE ts >= ?)"),
 }

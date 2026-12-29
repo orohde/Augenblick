@@ -29,7 +29,8 @@ Die meisten Fotoserver nehmen deine Bilder in eine eigene Ablage und merken sich
 - **Ordnen nach Regeln**, wenn du magst: ein Ordner je Jahr, Dateiname aus dem Datum – mit Vorschau, nie ohne deine Ansage.
 - **Upload vom Telefon** über WebDAV (PhotoSync und andere) in einen Eingang, mit einem Schlüssel je Telefon, der nichts kann außer abliefern. Ein Schlüssel kann den Namen des Fotografen in die Bilder schreiben, und Bilder behalten das Datum, das das Telefon für sie kannte.
 - **Eingang abarbeiten:** Die KI schlägt für Neues Beschreibung und Schlagworte vor (auf Knopfdruck oder von selbst), Gesichter werden schon dort erkannt. Du streichst, was nicht passt, und sortierst mit einem Klick ein – danach kommt das nächste Bild. Große Filme, die dabei auf eine andere Platte müssen, werden im Hintergrund kopiert und geprüft; ein Fortschrittsbalken zeigt, wie weit sie sind, und du arbeitest solange weiter.
-- **Filme und Live Photos**, HEIC, ProRAW (DNG, nur lesend).
+- **Filme und Live Photos**, HEIC und RAW-Dateien, nur lesend: DNG (auch ProRAW), Fujifilm RAF, Canon CR2/CR3, Nikon NEF, Sony ARW,
+  Panasonic RW2, Olympus/OM ORF, Pentax PEF – gezeigt über das fertige Bild, das die Kamera in die Datei legt.
 - **Bereiche und Rechte je Person**, zweiter Faktor, Heimnetz-Regeln, Meldungen über ntfy, REST-API (`/api/docs`) mit benannten API-Schlüsseln (nur lesen oder lesen und schreiben).
 - **Für KI-Assistenten (MCP):** Ein Assistent wie Claude kann über `/api/mcp` suchen, Bilder ansehen und – mit einem Schlüssel, der schreiben darf – Metadaten, Alben und Namen schreiben, verschieben, einsortieren und in den Papierkorb legen. Aus bei einer frischen Installation, eingeschaltet unter *Einstellungen → Verbindungen*.
 - **Immer aktuell:** Was sich ändert – in einem anderen Tab, auf einem anderen Gerät, über die API oder MCP –, zeigt jede offene Seite von selbst. Programme hören auf `/api/events` (Server-Sent Events, nur das Thema, nie ein Bild).
@@ -54,7 +55,7 @@ services:
     ports:
       - "8450:8000"
     volumes:
-      - ./fotos:/fotos            # deine Foto-Ordner – jeder Ordner direkt darunter ist ein Bereich
+      - ./fotos:/fotos            # deine Foto-Ordner – jeder Ordner direkt darunter ist ein Bereich (alles in einem: ./fotos:/fotos/Familie)
       - ./data:/data              # Index, Vorschaubilder, Konten, Journal
     environment:
       - TZ=Europe/Berlin

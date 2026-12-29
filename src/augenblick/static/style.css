@@ -383,6 +383,19 @@ body {
   cursor: pointer; font-size: 0.875rem; color: var(--sapTextColor, #1d2d3e); }
 .ctx-menu button:hover, .ctx-menu button:focus-visible { background: var(--sapList_Hover_Background, #eaecee); }
 .ctx-menu button[disabled] { opacity: 0.45; cursor: default; background: none; }
+.area-menu { width: 21rem; max-width: calc(100vw - 1rem); display: flex; flex-direction: column; box-sizing: border-box; padding: 0.5rem; }
+.area-menu[hidden] { display: none; }
+.area-menu__tools { display: flex; align-items: center; gap: 0.25rem; padding: 0.25rem 0; }
+.area-menu .area-menu__tools button { width: auto; color: var(--sapLinkColor, #0064d9); }
+.area-menu__list { overflow: auto; min-height: 0; flex: 1 1 auto; max-height: 26rem; }
+.area-row { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.5rem; border-radius: 0.3rem; cursor: pointer; font-size: 0.875rem; }
+.area-row:hover { background: var(--sapList_Hover_Background, #eaecee); }
+.area-row input { flex: none; }
+.area-row__name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.area-row small, .area-menu__note { color: var(--sapContent_LabelColor, #556b82); }
+.area-menu__note { margin: 0.25rem 0.5rem; font-size: 0.8125rem; }
+.chip--menu { max-width: 18rem; }
+.chip__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctx-menu hr { border: 0; border-top: 1px solid var(--sapGroup_ContentBorderColor, #d9d9d9); margin: 0.25rem 0.4rem; }
 .tree-row.is-drop { outline: 2px dashed var(--sapButton_Emphasized_Background, #0070f2); outline-offset: -2px; }
 .is-selecting .tile { cursor: grab; }

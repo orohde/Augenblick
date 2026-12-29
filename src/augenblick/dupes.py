@@ -12,7 +12,6 @@ What is worked out here lies in a file of its own and may be thrown away. What s
 
 from __future__ import annotations
 
-import io
 import sqlite3
 import threading
 import time
@@ -21,7 +20,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from .index import Index
-from .media import cache_path
+from .media import RAW_EXT, cache_path, open_image
 
 GRID = 16               # the grid the picture is laid on: 16×16 comparisons across and as many down
 BITS = 2 * GRID * GRID
@@ -114,7 +113,7 @@ class Dupes:
         if small.is_file():
             with Image.open(small) as image:
                 return look(image)
-        with Image.open(io.BytesIO((self.root / row["path"]).read_bytes())) as image:
+        with open_image((self.root / row["path"]).read_bytes(), row["path"].rsplit(".", 1)[-1].lower()) as image:
             if image.format == "JPEG":
                 image.draft("RGB", (320, 320))
             return look(ImageOps.exif_transpose(image))
@@ -211,6 +210,8 @@ class Dupes:
         for row in self.index.files(areas):
             files.setdefault(row["hash"], []).append(row)
         apart = {(row["a"], row["b"]) for row in self._all("SELECT a, b FROM apart", path=self.apart_path)}
+        # a raw file and the picture beside it are one shot, not a copy to clear away: only the very same data counts
+        raw = {digest for digest, rows in files.items() if rows[0]["path"].rsplit(".", 1)[-1].lower() in RAW_EXT}
         hashes = sorted(files)
         place = {digest: at for at, digest in enumerate(hashes)}
         parent = list(range(len(hashes)))
@@ -223,7 +224,7 @@ class Dupes:
 
         far: dict[tuple[str, str], float] = {}
         for a, b, distance in self._near():
-            if distance > near or a not in place or b not in place or (a, b) in apart:
+            if distance > near or a not in place or b not in place or (a, b) in apart or a in raw or b in raw:
                 continue
             far[(a, b)] = distance
             parent[top(place[a])] = top(place[b])

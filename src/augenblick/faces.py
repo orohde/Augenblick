@@ -28,7 +28,7 @@ from PIL import Image, ImageOps
 
 from .edit import INVERSE, SAME_FACE, _overlap
 from .index import Index
-from .media import cache_path, image_hash, is_face, store, turn_box
+from .media import RAW_EXT, cache_path, image_hash, is_face, open_image, store, turn_box
 
 log = logging.getLogger("augenblick.faces")
 
@@ -101,13 +101,13 @@ class Engine:
             self._nets = (finder, teller)
         return self._nets
 
-    def find(self, data: bytes) -> list[dict]:
+    def find(self, data: bytes, ext: str = "") -> list[dict]:
         """The faces in a picture file: the box in the stored picture (centre, width, height as
         fractions – the way regions are written), how sure the finder is, the vector (None for
         faces too small to compare) and a small cut-out."""
         import numpy
 
-        image = Image.open(io.BytesIO(data))
+        image = open_image(data, ext)
         orientation = 1
         try:
             found = image.getexif().get(0x0112)
@@ -278,7 +278,7 @@ class People:
             data = (self.root / path).read_bytes()
             ext = path.rsplit(".", 1)[-1].lower()
             digest = image_hash(data, ext)
-            faces = self.engine.find(data)
+            faces = self.engine.find(data, ext) if ext in RAW_EXT else self.engine.find(data)
         except OSError as exc:
             log.warning("cannot read %s: %s", path, exc)
             return 0
@@ -425,7 +425,7 @@ class People:
         """The small cut-out of a face; made again from the photo if it is gone."""
         target = self._thumb(face["hash"], face)
         if not target.exists():
-            image = Image.open(io.BytesIO((self.root / photo["path"]).read_bytes()))
+            image = open_image((self.root / photo["path"]).read_bytes(), photo["path"].rsplit(".", 1)[-1].lower())
             orientation = photo["orientation"] or 1
             if image.format == "JPEG":
                 image.draft("RGB", (EDGE, EDGE))

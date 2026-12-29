@@ -31,7 +31,8 @@ Most photo servers take your pictures into a store of their own and keep what yo
 - **Sorting by rules**, if you want: a folder per year, file names from the date – with a preview, never without your say.
 - **Upload from the phone** over WebDAV (PhotoSync and others) into an inbox, with a key per phone that can do nothing but deliver. A key can sign what it delivers with the photographer's name, and pictures keep the date the phone had for them.
 - **Working through the inbox:** the AI proposes a description and keywords for what arrives (on request or by itself), and faces are found there already. Strike out what does not fit and sort the picture in with one click – then the next one comes up. Large films that have to move to another disk are copied and verified in the background; a progress bar shows how far they are, and you can keep working in the meantime.
-- **Films and Live Photos**, HEIC, ProRAW (DNG, read only).
+- **Films and Live Photos**, HEIC, and raw files, read only: DNG (ProRAW too), Fujifilm RAF, Canon CR2/CR3, Nikon NEF, Sony ARW,
+  Panasonic RW2, Olympus/OM ORF, Pentax PEF – shown through the finished picture the camera puts into the file.
 - **Areas and rights per person**, second factor, home-network rules, notifications via ntfy, REST API (`/api/docs`) with named API keys (read only or read and write).
 - **For AI assistants (MCP):** an assistant such as Claude can search via `/api/mcp`, look at pictures and – with a key that may write – write metadata, albums and names, move, sort in and put in the trash. Off in a fresh installation, switched on under *Settings → Connections*.
 - **Always up to date:** whatever changes – in another tab, on another device, over the API or MCP – shows in every open page by itself. Programs listen to `/api/events` (Server-Sent Events, only the topic, never a picture).
@@ -56,7 +57,7 @@ services:
     ports:
       - "8450:8000"
     volumes:
-      - ./fotos:/fotos            # your photo folders – each folder directly below is an area
+      - ./fotos:/fotos            # your photo folders – each folder directly below is an area (one area for all: ./fotos:/fotos/Family)
       - ./data:/data              # index, previews, accounts, journal
     environment:
       - TZ=Europe/Berlin

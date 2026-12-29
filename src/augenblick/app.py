@@ -144,6 +144,7 @@ class SecurityChange(BaseModel):
     internal_networks: str | None = Field(None, max_length=2000)
     require_2fa_external: bool | None = None
     require_2fa_internal: bool | None = None
+    min_password: int | None = None
     ntfy_url: str | None = Field(None, max_length=500)
     ntfy_token: str | None = Field(None, max_length=200)
     clear_ntfy_token: bool = False
@@ -524,6 +525,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
     app.state.users = UserStore(settings.users_path)
     app.state.sessions = SessionStore(settings.data / "sessions.json")
     app.state.security = SecurityStore(settings.data / "security.json")
+    app.state.users.min_password = lambda: app.state.security.load().min_password
     app.state.notify = Notifier(app.state.security)
     app.state.networks = Networks(app.state.security.load().internal_networks or settings.internal_networks)
     app.state.security.import_api_token(settings.api_token)
@@ -777,6 +779,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
         return {"name": user.name, "display_name": user.display_name, "is_admin": user.is_admin, "areas": areas,
                 "readonly": settings.readonly,
                 "totp": bool(account and account.has_totp),
+                "min_password": app.state.security.load().min_password,
                 "recovery_left": account.public()["recovery_left"] if account else 0,
                 "external": is_external(request),
                 "write": [] if settings.readonly else [a for a in areas if user.can_write(a)],
@@ -1232,9 +1235,13 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
         if photo["kind"] != "image" or photo["error"]:
             raise HTTPException(status_code=404, detail="no preview")
         target = cache_path(cache, photo["hash"], photo["orientation"] or 1)
-        if not target.exists():
+        fresh = target.exists()
+        if fresh and photo["ext"] in RAW_EXT:       # made while only the stamp in the raw file was known
+            with Image.open(target) as kept:
+                fresh = max(kept.size) >= min(edge, max(photo["width"], photo["height"]))
+        if not fresh:
             try:
-                image, _ = read_image(file_of(photo).read_bytes())
+                image, _ = read_image(file_of(photo).read_bytes(), photo["ext"])
                 store(target, render(image, edge))
             except HTTPException:
                 raise
@@ -2383,7 +2390,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
     def look_at(photo: dict, task: str, lang: str, model: str = "") -> dict:
         """Show the picture to the AI with the task; what comes back is a proposal, nothing is written."""
         try:
-            image, _ = read_image(file_of(photo).read_bytes())
+            image, _ = read_image(file_of(photo).read_bytes(), photo["ext"])
             picture = render(image, 1568)
         except HTTPException as exc:
             raise AIError("the picture cannot be read") from exc

@@ -327,6 +327,7 @@ def recovery_hash(code: str) -> str:
 class SecurityConfig:
     require_2fa_external: bool = False   # outside: only accounts with a second factor
     require_2fa_internal: bool = False   # at home too, for accounts that have one
+    min_password: int = 8                # shortest new password; existing ones stay valid
     ntfy_url: str = ""                   # full topic URL, e.g. https://ntfy.example.org/augenblick
     ntfy_token: str = ""
     notify_external_login: bool = True
@@ -394,6 +395,8 @@ class SecurityStore:
                     value = value.strip().rstrip("/") if key == "oidc_issuer" else value.strip()
                 if key == "oidc_issuer" and value and not value.startswith(("https://", "http://")):
                     raise ValueError("provider address must start with https://")
+                if key == "min_password" and not 1 <= value <= 64:
+                    raise ValueError("min_password must be between 1 and 64")
                 setattr(config, key, value)
             if config.ntfy_url != target and not (changes.get("ntfy_token") or "").strip():
                 config.ntfy_token = ""      # the token belongs to the address it was given for
