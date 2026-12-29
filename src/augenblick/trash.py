@@ -97,6 +97,19 @@ class Trash:
             raise TrashError("file not found")
         return path
 
+    @staticmethod
+    def _move_all(moves: list[tuple[Path, Path]]) -> None:
+        """All of these files, or none: what already moved goes back when one cannot."""
+        done: list[tuple[Path, Path]] = []
+        try:
+            for source, target in moves:
+                os.rename(source, target)
+                done.append((source, target))
+        except OSError:
+            for source, target in reversed(done):
+                os.rename(target, source)
+            raise
+
     # ------------------------------------------------------------ in
 
     def put(self, photo: dict, user: str, alone: bool = False) -> int:
@@ -121,23 +134,19 @@ class Trash:
                      photo["taken"], photo["hash"], photo["orientation"] or 1)).lastrowid
                 stored = f"{photo['area']}/{FOLDER}/{entry}-{photo['name']}"
                 extras = [[mate["path"], f"{photo['area']}/{FOLDER}/{entry}-{mate['name']}"] for mate in mates]
-                done: list[list[str]] = []
+                db.execute("UPDATE trash SET stored = ?, extras = ? WHERE id = ?",
+                           (stored, json.dumps(extras) if extras else "", entry))
+                moves = [(src, self.root / stored), *((self.root / was, self.root / kept) for was, kept in extras)]
                 try:
-                    os.rename(src, self.root / stored)
-                    try:
-                        for was, kept in extras:
-                            os.rename(self.root / was, self.root / kept)
-                            done.append([was, kept])
-                    except OSError:
-                        for was, kept in done:                      # all or nothing
-                            os.rename(self.root / kept, self.root / was)
-                        os.rename(self.root / stored, src)
-                        raise
+                    self._move_all(moves)
                 except OSError as exc:
                     db.rollback()
                     raise TrashError("file is not writable") from exc
-                db.execute("UPDATE trash SET stored = ?, extras = ? WHERE id = ?",
-                           (stored, json.dumps(extras) if extras else "", entry))
+                try:
+                    db.commit()
+                except sqlite3.Error:                               # not written down: then nothing has moved
+                    self._move_all([(kept, was) for was, kept in moves])
+                    raise
             self.index.forget(photo["path"])
             for was, _ in extras:
                 self.index.forget(was)
@@ -175,29 +184,31 @@ class Trash:
     def restore(self, entry: dict) -> dict:
         """Back to where it was. If something else has that name by now, it gets a number."""
         with self._lock:
-            stored = self._inside(entry["stored"])
-            if not stored.is_file():
-                self._drop(entry["id"])
-                raise TrashError("file not found")
-            target = self._inside(entry["path"])
+            stored, target = self._inside(entry["stored"]), self._inside(entry["path"])
             mates = [(self._inside(kept), self._inside(was)) for was, kept in self.extras(entry)]
             mates = [(kept, home) for kept, home in mates if kept.is_file()]
+            here = stored.is_file()             # else only its film or original is left: that still comes back
+            if not here and not mates:
+                self._drop(entry["id"])
+                raise TrashError("file not found")
             n = 1
             numbered = lambda path: path.with_name(f"{path.stem} ({n}){path.suffix}") if n > 1 else path   # noqa: E731
-            while numbered(target).exists() or any(numbered(home).exists() for _, home in mates):
+            while (here and numbered(target).exists()) or any(numbered(home).exists() for _, home in mates):
                 n += 1
             target, mates = numbered(target), [(kept, numbered(home)) for kept, home in mates]
+            moves = [(stored, target)] if here else []
+            moves += mates
             try:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                os.rename(stored, target)
-                for kept, home in mates:
+                for _, home in moves:
                     home.parent.mkdir(parents=True, exist_ok=True)
-                    os.rename(kept, home)
+                self._move_all(moves)
             except OSError as exc:
                 raise TrashError("file is not writable") from exc
             self._drop(entry["id"])
             for _, home in mates:               # the original first: the picture made from it then finds it
-                self.index.refresh(home.relative_to(self.root.resolve()).as_posix())
+                back = self.index.refresh(home.relative_to(self.root.resolve()).as_posix())
+            if not here and not target.is_file():
+                return back
             return self.index.refresh(target.relative_to(self.root.resolve()).as_posix())
 
     def destroy(self, entry: dict) -> None:

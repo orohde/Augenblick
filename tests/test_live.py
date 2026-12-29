@@ -2,6 +2,7 @@
 
 import dataclasses
 import io
+import os
 import shutil
 from pathlib import Path
 
@@ -152,3 +153,23 @@ def test_a_shared_film_stays_with_the_photo_of_its_name(rw):
     assert twin["film"] == key(rw, "Familie/Neu/IMG_1.mov")
     rw.delete(f"/api/photos/{twin['key']}")
     assert names(rw, "Familie/Neu") == ["IMG_1.jpg", "IMG_1.mov"]         # the film did not go with the twin
+
+
+def test_photo_and_film_come_back_together_or_not_at_all(rw, monkeypatch):
+    photo, film = rw.photos / "Familie/Neu/IMG_1.jpg", rw.photos / "Familie/Neu/IMG_1.mov"
+    trash, real = rw.app.state.trash, os.rename
+
+    def stuck(source, target):
+        if str(source).endswith(".mov"):
+            raise OSError("no space left")
+        real(source, target)
+    assert rw.delete(f"/api/photos/{key(rw, 'Familie/Neu/IMG_1.jpg')}").json()["ok"] is True
+    entry = rw.get("/api/trash").json()["entries"][0]["id"]
+    with monkeypatch.context() as m:
+        m.setattr(os, "rename", stuck)
+        assert rw.post(f"/api/trash/{entry}/restore").status_code == 422
+    assert not photo.exists() and not film.exists() and len(rw.get("/api/trash").json()["entries"]) == 1
+    # left behind by an earlier version: the photo is back already, its film still lies in the trash
+    os.rename(rw.photos / trash.get(entry)["stored"], photo)
+    assert rw.post(f"/api/trash/{entry}/restore").json()["film"]
+    assert photo.is_file() and film.is_file() and rw.get("/api/trash").json()["entries"] == []
