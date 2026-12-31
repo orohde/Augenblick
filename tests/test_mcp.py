@@ -116,7 +116,7 @@ def test_the_key_from_before_goes_on_working(settings):
     (settings.data / "security.json").write_text(json.dumps({"api_token": "der-alte-schluessel-1234567890"}))
     app = started(settings)
     keys = app.state.apikeys.all()
-    assert [(k.name, k.right) for k in keys] == [("API", "write")]
+    assert [(k.name, k.right) for k in keys] == [("Schlüssel aus der Umgebung", "write")]
     assert app.state.security.load().api_token == ""                       # the settings file forgets it
     assert "der-alte" not in (settings.data / "security.json").read_text()
     assert "der-alte" not in (settings.data / "apikeys.json").read_text()
@@ -144,7 +144,7 @@ def test_a_key_from_before_does_not_lose_its_name_clash(settings):
     app.state.apikeys.create("API", "read")
     app.state.security.set_api_token("noch-ein-alter-schluessel")
     again = started(settings)
-    assert sorted((k.name, k.right) for k in again.state.apikeys.all()) == [("API", "read"), ("API 2", "write")]
+    assert sorted((k.name, k.right) for k in again.state.apikeys.all()) == [("API", "read"), ("Schlüssel aus der Umgebung", "write")]
     assert browser(again).get("/api/me", headers={"Authorization": "Bearer noch-ein-alter-schluessel"}).json()["is_admin"]
 
 

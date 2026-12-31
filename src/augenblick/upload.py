@@ -11,7 +11,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import json
 import logging
 import os
 import re
@@ -28,6 +27,8 @@ from xml.sax.saxutils import escape
 import anyio
 from fastapi import Request
 from fastapi.responses import Response
+
+from fundament.files import judging, lock_for, read_json, write_json
 
 from .media import clean_creator, file_hash, image_hash, kind_of
 
@@ -70,32 +71,30 @@ class Inbox:
 
     def __init__(self, path: Path):
         self.path = path
-        self._lock = threading.Lock()
+        self._lock = lock_for(path)
 
     def load(self) -> dict:
-        try:
-            stored = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            stored = {}
-        keys = [{"id": str(k.get("id") or ""), "name": str(k.get("name") or ""), "area": str(k.get("area") or ""),
-                 "hash": str(k.get("hash") or ""), "made": float(k.get("made") or 0), "last": float(k.get("last") or 0),
-                 "count": int(k.get("count") or 0), "creator": str(k.get("creator") or "")}
-                for k in stored.get("keys") or [] if isinstance(k, dict) and k.get("id") and k.get("hash")]
-        if stored.get("hash") and not keys:         # from the time of the one key: it goes on working
-            keys = [{"id": "erster", "name": "", "area": "", "creator": "", "hash": str(stored["hash"]),
-                     "made": float(stored.get("made") or 0), "last": float(stored.get("last") or 0),
-                     "count": int(stored.get("count") or 0)}]
-        return {"area": str(stored.get("area") or ""), "keys": keys}
+        """Damaged is not missing: with an empty list the next save would take the keys off every phone."""
+        stored = read_json(self.path) or {}
+        with judging(self.path):
+            if not isinstance(stored.get("keys") or [], list):
+                raise TypeError
+            keys = [{"id": str(k["id"]), "name": str(k.get("name") or ""), "area": str(k.get("area") or ""),
+                     "hash": str(k["hash"]), "made": float(k.get("made") or 0), "last": float(k.get("last") or 0),
+                     "count": int(k.get("count") or 0), "creator": str(k.get("creator") or "")}
+                    for k in stored.get("keys") or []]
+            if stored.get("hash") and not keys:         # from the time of the one key: it goes on working
+                keys = [{"id": "erster", "name": "", "area": "", "creator": "", "hash": str(stored["hash"]),
+                         "made": float(stored.get("made") or 0), "last": float(stored.get("last") or 0),
+                         "count": int(stored.get("count") or 0)}]
+            return {"area": str(stored.get("area") or ""), "keys": keys}
 
     def save(self, **changes) -> dict:
         with self._lock:
             return self._write({**self.load(), **changes})
 
     def _write(self, state: dict) -> dict:
-        temp = self.path.with_suffix(".tmp")
-        temp.write_text(json.dumps({"area": state["area"], "keys": state["keys"]}, indent=1), encoding="utf-8")
-        os.chmod(temp, 0o600)
-        temp.replace(self.path)
+        write_json(self.path, {"area": state["area"], "keys": state["keys"]})
         return state
 
     def new_key(self, name: str = "", area: str = "", key_id: str = "", creator: str = "") -> tuple[str, str]:

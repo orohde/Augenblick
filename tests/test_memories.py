@@ -5,7 +5,9 @@ from datetime import date, timedelta
 
 import pytest
 
-from augenblick.ai import AIError, Completion, parse_memory
+from fundament.ai import AIError, Completion
+
+from augenblick.ai import parse_memory
 from augenblick.app import create_app
 from augenblick.memories import homes, journeys, looks_back, pick
 from conftest import PASSWORD, browser, make_jpeg

@@ -7,12 +7,12 @@ that stands for it) is kept, in the data folder, and can be thrown away.
 
 from __future__ import annotations
 
-import json
 import math
-import threading
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
+
+from fundament.files import DamagedFile, lock_for, read_json, set_aside, write_json
 
 from .index import Index
 from .lang import span, word
@@ -162,28 +162,31 @@ class Memories:
     def __init__(self, index: Index, path: Path):
         self.index = index
         self.path = path                    # what the AI added: {memory id: {title, text, cover, model}}
-        self._lock = threading.Lock()
+        self._lock = lock_for(path)
         self._kept: tuple | None = None
 
     # ------------------------------------------------------------ what the AI added
 
-    def notes(self) -> dict:
+    def _stored(self) -> dict:
+        """Call it under the lock. A damaged file is set aside: the start page does without the titles."""
         try:
-            stored = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            return read_json(self.path) or {}
+        except DamagedFile:
+            set_aside(self.path)
             return {}
-        return stored if isinstance(stored, dict) else {}
+
+    def notes(self) -> dict:
+        with self._lock:
+            return self._stored()
 
     def note(self, memory: str, value: dict | None) -> None:
         with self._lock:
-            stored = self.notes()
+            stored = self._stored()
             if value is None:
                 stored.pop(memory, None)
             else:
                 stored[memory] = value
-            temp = self.path.with_suffix(".tmp")
-            temp.write_text(json.dumps(stored, ensure_ascii=False, indent=1), encoding="utf-8")
-            temp.replace(self.path)
+            write_json(self.path, stored)
             self._kept = None
 
     # ------------------------------------------------------------ finding

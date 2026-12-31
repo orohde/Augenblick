@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from .prefs import LANGUAGES
+from fundament.prefs import LANGUAGES
 
 NAMES = {"de": "Deutsch", "en": "English", "fr": "français", "it": "italiano"}
 

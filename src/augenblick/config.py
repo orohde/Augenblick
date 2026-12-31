@@ -6,7 +6,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from .oidc import OidcSettings
+from fundament.files import only_one_process
+from fundament.oidc import OidcSettings
 
 
 def _flag(name: str, default: bool = False) -> bool:
@@ -93,6 +94,7 @@ class Settings:
 def load_settings() -> Settings:
     data = Path(os.environ.get("AUGENBLICK_DATA", "./data")).resolve()
     data.mkdir(parents=True, exist_ok=True)
+    only_one_process(data)          # first of all: a second process must not write anything here
     return Settings(
         photos=Path(os.environ.get("AUGENBLICK_PHOTOS", "./fotos")).resolve(),
         data=data,

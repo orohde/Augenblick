@@ -3,7 +3,9 @@
 import asyncio
 import json
 
-from augenblick.changes import Changes, topics_for
+from fundament.changes import Changes, topics_for
+
+from augenblick.app import ROUTE_TOPICS
 
 from test_mcp import beach, call, rw  # noqa: F401  (fixture)
 
@@ -32,15 +34,15 @@ def _events(chunks: list[str]) -> list[tuple[str, dict]]:
 
 
 def test_topics_for_paths():
-    assert topics_for("/api/photos/abc") == ("photos",)
-    assert topics_for("/api/move") == ("photos",)
-    assert topics_for("/api/inbox/accept") == ("inbox", "photos")
-    assert topics_for("/api/upload") == ("inbox", "photos")
-    assert topics_for("/api/users") == ("settings",)
-    assert topics_for("/api/mcp/settings") == ("settings",)
+    assert topics_for("/api/photos/abc", ROUTE_TOPICS) == ("photos",)
+    assert topics_for("/api/move", ROUTE_TOPICS) == ("photos",)
+    assert topics_for("/api/inbox/accept", ROUTE_TOPICS) == ("inbox", "photos")
+    assert topics_for("/api/upload", ROUTE_TOPICS) == ("inbox", "photos")
+    assert topics_for("/api/users", ROUTE_TOPICS) == ("settings",)
+    assert topics_for("/api/mcp/settings", ROUTE_TOPICS) == ("settings",)
     for quiet in ("/api/login", "/api/me/prefs", "/api/mcp", "/api/photos/zip", "/api/photos/abc/develop/preview",
                   "/api/job/seen", "/api/upload/keys", "/api/faces/search"):
-        assert topics_for(quiet) == (), quiet
+        assert topics_for(quiet, ROUTE_TOPICS, ("/develop/preview",)) == (), quiet
 
 
 def test_since_and_gaps():
@@ -95,6 +97,13 @@ def test_mcp_writes_are_reported(rw):
     error, _ = call(rw, "trash_photos", keys=[key])
     assert not error
     assert [set(t) for _, t, _ in changes.since(seq)] == [{"photos"}]
+
+
+def test_a_look_at_a_recipe_is_no_change(rw):
+    changes, key = rw.app.state.changes, beach(rw)
+    seq = changes.seq
+    assert rw.post(f"/api/photos/{key}/develop/preview", json={"brightness": 10}).status_code == 200
+    assert changes.seq == seq
 
 
 def test_events_need_a_login(rw):

@@ -456,7 +456,7 @@ def mount_mcp(app: FastAPI, ops: SimpleNamespace) -> None:
 
         Off in a fresh installation; an administrator turns it on under Settings → Connections.
         """
-        if not app.state.prefs.load()["mcp"]:
+        if not app.state.options.load()["mcp"]:
             return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {
                 "code": -32000, "message": "MCP is switched off in this installation (Settings → Connections)"}}, status_code=403)
         try:

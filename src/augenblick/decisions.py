@@ -24,9 +24,11 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from fundament.files import DamagedFile
+
 from .index import Index
 from .media import turn_box
-from .trash import Prefs
+from .trash import Options
 
 log = logging.getLogger("augenblick.decisions")
 
@@ -54,10 +56,10 @@ def _box(row) -> list[float]:
 
 
 class Decisions:
-    def __init__(self, root: Path, index: Index, prefs: Prefs, ignored_path: Path, apart_path: Path):
+    def __init__(self, root: Path, index: Index, options: Options, ignored_path: Path, apart_path: Path):
         self.root = root
         self.index = index
-        self.prefs = prefs
+        self.options = options
         self.ignored_path = ignored_path        # holds the faces waved away and what the AI said
         self.apart_path = apart_path
         self._seen = None
@@ -79,7 +81,7 @@ class Decisions:
         return {"ignored": self._rows(self.ignored_path, "SELECT hash, x, y, w, h, user, ts FROM ignored ORDER BY ts, hash"),
                 "judged": self._rows(self.ignored_path, "SELECT hash, x, y, w, h, face, ts FROM judged ORDER BY ts, hash"),
                 "apart": self._rows(self.apart_path, "SELECT a, b, user, ts FROM apart ORDER BY ts, a, b"),
-                "covers": self.prefs.load()["covers"]}
+                "covers": self.options.load()["covers"]}
 
     def _signature(self, found: dict):
         return (self.index.changes, len(found["ignored"]), len(found["judged"]), len(found["apart"]),
@@ -125,12 +127,15 @@ class Decisions:
                     moved += len(rows)
             finally:
                 db.close()
-        covers = dict(self.prefs.load()["covers"])
+        try:
+            covers = dict(self.options.load()["covers"])
+        except DamagedFile:                 # the picture is turned already; what cannot be read cannot follow
+            return moved
         mine = [name for name, cover in covers.items() if cover.get("hash") == old]
         if mine and not still:
             for name in mine:
                 covers[name] = {"hash": new, "box": list(turn_box(tuple(covers[name]["box"]), n))}
-            self.prefs.save(covers=covers)
+            self.options.save(covers=covers)
             moved += len(mine)
         return moved
 
@@ -252,6 +257,6 @@ class Decisions:
             covers = {name: {"hash": cover["bild"], "box": cover["rahmen"]}
                       for data in files for name, cover in data.get("schluesselbilder", {}).items()}
             if covers:
-                self.prefs.save(covers=covers)
+                self.options.save(covers=covers)
                 done["covers"] = len(covers)
         return {kind: count for kind, count in done.items() if count}

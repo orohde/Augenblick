@@ -110,7 +110,11 @@ AUGENBLICK_PHOTOS=/tmp/augenblick-demo/fotos AUGENBLICK_DATA=/tmp/augenblick-dem
 - **Journal.** The exact old values of every change are kept in the journal (`journal.db`). Taking a change back
   restores them – as long as the photo has not been changed again since.
 - **Place on the map.** A click or the place search sets the coordinates. Map tiles and search come straight from
-  OpenStreetMap – your browser asks there once you open the map; nothing else leaves your network.
+  OpenStreetMap – your browser asks there once you open the map; nothing else leaves your network. OpenStreetMap then
+  sees your IP address, the part of the map and the address of your Augenblick!, which it requires: without it, it
+  answers "Access blocked". No other site learns that address. If you would rather not ask there at all, switch
+  off **Settings → Security → Load maps from OpenStreetMap**: your photos keep their places, only the map background
+  and the place search are missing.
 - **Place names.** The coordinates become the nearest town with its state and country – on this machine, from the
   GeoNames town list the image ships; nothing leaves your network for it. The names live in the index only (no photo
   is written for them) and show in the single view, the search and as a filter.
@@ -134,7 +138,8 @@ AUGENBLICK_PHOTOS=/tmp/augenblick-demo/fotos AUGENBLICK_DATA=/tmp/augenblick-dem
   is stored, the key itself is shown once, when it is created.
 - **Sign-in through Pocket ID** (or any OpenID Connect provider), set up under *Settings → Security*: enter the
   provider address, client ID and secret and register the callback address shown there at the provider. An account
-  with the same user name is linked; unknown people get a plain account without areas, or none if you turn that
+  with the same user name is linked; an administrator's, or one linked to another provider before, only after its
+  password has been entered here. Unknown people get a plain account without areas, or none if you turn that
   off. User name and password always keep working, so you still get in when the provider is down.
 - **Access for AI assistants (MCP).** The endpoint `/api/mcp` speaks the Model Context Protocol (streamable HTTP)
   and takes the same key as the REST API as `Authorization: Bearer <key>`. It is off in a fresh installation; an
@@ -196,6 +201,8 @@ AUGENBLICK_PHOTOS=/tmp/augenblick-demo/fotos AUGENBLICK_DATA=/tmp/augenblick-dem
 - **The database is only an index.** A small SQLite file that can be rebuilt from the photos at any time.
 - **Non-destructive where possible.** Rotation is lossless; every change is journaled and can be undone.
 - **One container.** Python, FastAPI, no external services required.
+- **Shared base.** What Augenblick! shares with its sister apps (accounts, sign-in, API keys, settings) comes as the
+  package [Fundament](https://github.com/orohde/Fundament), which lies in `pakete/`.
 
 ## Development
 

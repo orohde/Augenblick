@@ -119,5 +119,5 @@ def test_a_big_film_is_sorted_in_in_the_background_with_what_was_chosen(box, mon
 
 def test_faces_are_looked_for_in_the_inbox_once_they_are_on(box):
     assert box.app_state.face_areas() == []                 # off everywhere: the inbox too
-    box.app_state.prefs.save(faces=["Familie"])
+    box.app_state.options.save(faces=["Familie"])
     assert sorted(box.app_state.face_areas()) == ["Eingang", "Familie"]

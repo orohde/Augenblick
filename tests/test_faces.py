@@ -415,7 +415,7 @@ def crowd(tmp_path):
     app = create_app(Settings(photos=photos, data=tmp_path / "data", readonly=False), background=False)
     app.state.index.scan()
     app.state.people.engine = FakeEngine()
-    app.state.prefs.save(faces=["Familie", "Greta"])
+    app.state.options.save(faces=["Familie", "Greta"])
     client = browser(app)
     assert client.post("/api/setup", json={"username": "oliver", "password": PASSWORD}).status_code == 201
     client.photos = photos
@@ -554,12 +554,12 @@ def test_groups_respect_the_areas(crowd):
 
 def test_search_is_switched_area_by_area(crowd):
     app, people = crowd.app, crowd.app.state.people
-    app.state.prefs.save(faces=[])
+    app.state.options.save(faces=[])
     assert crowd.get("/api/faces").json()["enabled"] is False and app.state.face_areas() == []
     state = crowd.put("/api/faces", json={"areas": {"Familie": True, "Nirgends": True}}).json()
     assert state["enabled"] is True and app.state.faces_wake.is_set()
     assert state["areas"] == [{"name": "Familie", "enabled": True}, {"name": "Greta", "enabled": False}]
-    assert app.state.prefs.load()["faces"] == ["Familie"]
+    assert app.state.options.load()["faces"] == ["Familie"]
     # only that area is looked through, and only there found faces are shown
     assert people.search(wanted=app.state.face_areas) == {"looked": 9, "left": 0}
     assert crowd.get("/api/faces/groups").json()["faces"] == 9
@@ -575,7 +575,7 @@ def test_search_is_switched_area_by_area(crowd):
     assert crowd.put("/api/faces", json={"areas": {"Greta": False}}).json()["enabled"] is False
     assert people.tidy(app.state.face_areas()) == 1 and crowd.get("/api/faces").json()["pictures"] == 0
     # an installation that had the one switch for everything keeps looking everywhere
-    app.state.prefs.save(faces=True)
+    app.state.options.save(faces=True)
     assert app.state.face_areas() == ["Familie", "Greta"]
 
 
@@ -737,7 +737,7 @@ def test_real_search_to_named_person(tmp_path):
     app.state.index.scan()
     client = browser(app)
     assert client.post("/api/setup", json={"username": "oliver", "password": PASSWORD}).status_code == 201
-    app.state.prefs.save(faces=["Familie"])
+    app.state.options.save(faces=["Familie"])
     assert app.state.people.search() == {"looked": 3, "left": 0}
     found = client.get("/api/faces/groups").json()
     assert [g["count"] for g in found["groups"]] == [2]
@@ -799,7 +799,7 @@ def test_waved_away_faces_are_listed_and_a_person_gets_a_face(crowd):
 def test_ai_says_what_is_no_face_and_nothing_goes_by_itself(crowd, monkeypatch):
     """The AI is asked only "a face or not?"; what it calls no face is a proposal somebody confirms."""
     import time
-    from augenblick.ai import Completion
+    from fundament.ai import Completion
     crowd.app.state.people.search()
     assert crowd.post("/api/faces/no-face/check", json={}).status_code == 400          # the AI is off
     crowd.app.state.ai.update({"enabled": True})

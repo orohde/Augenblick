@@ -1,7 +1,7 @@
 """A redirect to another address does not take the key along."""
 import urllib.request
 
-from augenblick.outbound import KeepSecrets
+from fundament.outbound import KeepSecrets
 
 
 def follow(url: str, to: str) -> urllib.request.Request:

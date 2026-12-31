@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="vendor/fundamental.css">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="fundament/menu.css">
   <link rel="stylesheet" href="look.css">
   <link rel="stylesheet" href="palette.css">
 </head>
@@ -220,22 +221,13 @@
 
     <!-- ---------- settings ---------- -->
     <div id="view-settings" class="settings" hidden>
-      <nav class="settings-nav" aria-label="Einstellungen">
-        <a href="#/" class="settings-back">← Zurück zu den Bildern</a>
-        <h2 class="fd-title fd-title--h4">Einstellungen</h2>
-        <a class="set-link" href="#/einstellungen/allgemein" data-pane="allgemein">Allgemein</a>
-        <a class="set-link" href="#/einstellungen/konto" data-pane="konto">Mein Konto</a>
-        <a class="set-link" href="#/einstellungen/ablage" data-pane="ablage">Ablage</a>
-        <a class="set-link admin-only" href="#/einstellungen/ordnen" data-pane="ordnen">Ordnen</a>
-        <a class="set-link admin-only" href="#/einstellungen/personen" data-pane="personen">Personen</a>
-        <a class="set-link" href="#/einstellungen/aenderungen" data-pane="aenderungen">Änderungen</a>
-        <a class="set-link" href="#/einstellungen/auftraege" data-pane="auftraege">Aufträge</a>
-        <a class="set-link admin-only" href="#/einstellungen/benutzer" data-pane="benutzer" data-i18n="Benutzer (mehrere)">Benutzer</a>
-        <a class="set-link admin-only" href="#/einstellungen/ki" data-pane="ki">KI</a>
-        <a class="set-link admin-only" href="#/einstellungen/verbindungen" data-pane="verbindungen">Verbindungen</a>
-        <a class="set-link admin-only" href="#/einstellungen/sicherheit" data-pane="sicherheit">Sicherheit</a>
-        <a class="set-link" href="#/einstellungen/system" data-pane="system">System</a>
-        <a class="set-link" href="#/einstellungen/ueber" data-pane="ueber">Über</a>
+      <!-- the entries above the line come from the shared menu (fundament/menu.js) -->
+      <nav class="settings-nav" data-settings-menu data-for-all="system" aria-label="Einstellungen">
+        <a class="set-link" href="#/einstellungen/ablage" data-pane="ablage" data-icon="folder">Ablage</a>
+        <a class="set-link admin-only" href="#/einstellungen/ordnen" data-pane="ordnen" data-icon="sort">Ordnen</a>
+        <a class="set-link admin-only" href="#/einstellungen/personen" data-pane="personen" data-icon="people">Personen</a>
+        <a class="set-link" href="#/einstellungen/aenderungen" data-pane="aenderungen" data-icon="history">Änderungen</a>
+        <a class="set-link" href="#/einstellungen/auftraege" data-pane="auftraege" data-icon="list">Aufträge</a>
       </nav>
       <div class="settings-body">
 
@@ -602,7 +594,7 @@
             <h4 id="usr-form-title" class="fd-title fd-title--h5 set-subtitle"></h4>
             <div class="set-row">
               <label class="fd-form-label" for="usr-name">Benutzer</label>
-              <div class="set-field"><input class="fd-input set-wide" id="usr-name" autocomplete="off" autocapitalize="off" spellcheck="false" pattern="[a-z0-9][a-z0-9._-]{0,31}" required></div>
+              <div class="set-field"><input class="fd-input set-wide" id="usr-name" autocomplete="off" autocapitalize="off" spellcheck="false" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,31}" required></div>
             </div>
             <div class="set-row">
               <label class="fd-form-label" for="usr-display">Anzeigename</label>
@@ -907,6 +899,15 @@
                   <label class="check"><input type="checkbox" id="sec-n-lock"> <span>gesperrtem Konto nach Fehlversuchen</span></label>
                   <label class="check"><input type="checkbox" id="sec-n-2fa"> <span>Änderungen am zweiten Faktor und benutzten Wiederherstellungscodes</span></label>
                 </div>
+              </div>
+            </div>
+            <div class="set-sub">
+              <h4 class="fd-title fd-title--h5 set-subtitle">Karten</h4>
+              <div class="set-row">
+                <label class="fd-form-label" for="sec-maps">Karten von OpenStreetMap laden</label>
+                <div class="set-field"><input type="checkbox" id="sec-maps"></div>
+                <p class="set-hint">Gilt nur für OpenStreetMap, andere Seiten erfahren nichts. Öffnet jemand eine Karte, holt der Browser die Kartenbilder direkt bei OpenStreetMap. Dort sind dann die IP-Adresse, die Adresse dieser App und der Kartenausschnitt zu sehen, sonst nichts. Die Adresse der App verlangt OpenStreetMap, ohne sie gibt es dort keine Karte.</p>
+                <p class="set-hint">Ausgeschaltet wird dort nichts angefragt: Markierungen bleiben, Kartenhintergrund und Ortssuche fehlen.</p>
               </div>
             </div>
             <div class="set-actions">
@@ -1300,7 +1301,7 @@
     <div class="edit__buttons">
       <button id="map-ok" class="fd-button fd-button--emphasized" type="button">Übernehmen</button>
       <button id="map-cancel" class="fd-button fd-button--transparent" type="button">Abbrechen</button>
-      <span class="field-hint map-note">Karte und Suche kommen von OpenStreetMap.</span>
+      <span id="map-from" class="field-hint map-note">Karte und Suche kommen von OpenStreetMap.</span>
     </div>
   </dialog>
 
@@ -1313,6 +1314,8 @@
     <p id="area-none" class="area-menu__note" hidden>Kein Bereich heißt so.</p>
   </div>
   <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="fundament/menu.js"></script>
+  <script src="fundament/maps.js"></script>
   <script src="i18n.js"></script>
   <script src="i18n-en.js"></script>
   <script src="i18n-fr.js"></script>

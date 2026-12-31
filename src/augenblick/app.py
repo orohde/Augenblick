@@ -17,19 +17,26 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel, Field
-from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from . import __version__, outbound
-from .changes import Changes, topics_for
-from .ai import (MEMORY_SYSTEM, MODEL_LABELS, PHOTO_SYSTEM, PRICES, AIError, AIService, in_language, memory_prompt, parse_memory, parse_suggestion,
+from fundament import ai as ai_settings
+from fundament.ai import MODEL_LABELS, PRICES, AIError, AIService, add_ai
+from fundament.changes import QUIET, add_changes
+from fundament.files import DamagedFile, only_one_process
+from fundament.look import add_look
+from fundament.prefs import add_prefs
+from fundament.routes import add_routes, prepare
+from fundament.shield import add_limits, add_shield
+from fundament.updates import UpdateCheck, add_updates
+from fundament.users import UserStore
+
+from . import __version__
+from .ai import (MEMORY_SYSTEM, PHOTO_SYSTEM, AIConfig, in_language, memory_prompt, parse_memory, parse_suggestion,
                  photo_prompt, prompts_of)
-from .apikeys import ApiKeyError, ApiKeyStore
-from .auth import (User, client_ip, cookie_name, current_user, is_external, is_https, require_admin, request_lang,
-                   session_token)
+from .auth import User, auth, client_ip, current_user, request_lang, require_admin
 from .config import Settings, load_settings
 from .decisions import Decisions
 from .dupes import Dupes
@@ -43,18 +50,13 @@ from .later import Later
 from .lang import known as known_lang
 from .proposals import Proposals
 from .sort import MODES, TOKENS, Rules, SortError, Sorter, clean_rules
-from .trash import Prefs, Trash, TrashError
+from .trash import Options, Trash, TrashError
 from .upload import Inbox, mount as mount_upload
 from .memories import Memories
 from .media import (MEDIA_TYPES, RAW_EXT, clean_recipe, develop, PREVIEW_EDGE, THUMB_EDGE, cache_path, clean_name, is_face, read_image, render, store,
                     turn_box, file_hash)
-from .oidc import Oidc, OidcError, OidcSettings
-from .security import (
-    BodyLimit, DEFAULT_INTERNAL, LoginGuard, Networks, Notifier, SecurityStore, SessionStore, describe_agent,
-                       normalise_networks, otpauth_uri, qr_data_uri)
-from .prefs import LANGUAGES, PrefsStore
-from .users import UserError, UserStore
-from .versionspruefung import UpdateCheck
+from .prefs import PrefsStore, TreePrefs
+from .users import Account
 
 log = logging.getLogger("augenblick")
 STATIC = Path(__file__).parent / "static"
@@ -67,6 +69,30 @@ FAR_KM = 50
 # Where people who like the programme can support the work. Empty: the settings show no such line.
 SUPPORT_URL = "https://worldgate.de/unterstuetzen/"
 
+
+# who is asked once a day whether there is a newer version (only when that is switched on)
+UPDATE_SERVICE = "https://version.worldgate.de"
+
+# what a successful write changes for the open pages: the first matching beginning of the path wins, None = nothing
+# (reading, signing in, own account, tests, jobs that only start: they report when they are done)
+ROUTE_TOPICS = (
+    ("/api/mcp/settings", ("settings",)),
+    ("/api/mcp", None),                 # the tools report themselves (reading ones not at all)
+    *QUIET, ("/api/job/", None), ("/api/update/check", None),
+    ("/api/photos/zip", None), ("/api/immich/preview", None), ("/api/dupes/search", None),
+    ("/api/faces/search", None), ("/api/faces/no-face/check", None),
+    ("/api/upload/key", None),
+    ("/api/inbox/", ("inbox", "photos")),
+    ("/api/upload", ("inbox", "photos")),  # what the phone sends lands in the inbox
+    ("/api/photos/", ("photos",)), ("/api/move", ("photos",)), ("/api/rotate", ("photos",)),
+    ("/api/jpeg", ("photos",)), ("/api/edit", ("photos",)), ("/api/delete", ("photos",)),
+    ("/api/trash/", ("photos",)), ("/api/folders", ("photos",)), ("/api/areas", ("photos",)),
+    ("/api/albums/", ("photos",)), ("/api/faces", ("photos",)), ("/api/people/", ("photos",)),
+    ("/api/dupes/", ("photos",)), ("/api/journal/", ("photos",)), ("/api/sort", ("photos",)),
+    ("/api/rescan", ("photos",)), ("/api/spots", ("photos",)), ("/api/later/", ("photos",)),
+    ("/api/immich/", ("photos",)), ("/api/memories/", ("photos",)),
+    ("/api/", ("settings",)),
+)
 
 AREA_RE = re.compile(r"[A-Za-z0-9ÄÖÜäöüß][A-Za-z0-9ÄÖÜäöüß ._-]{0,39}")
 
@@ -100,81 +126,6 @@ class UploadKeyIn(BaseModel):
     name: str | None = Field(None, max_length=40, description="whose phone this key is for")
     creator: str | None = Field(None, max_length=100, description="who takes the pictures; written into each as it arrives")
     area: str | None = Field(None, max_length=40, description="the area it uploads into; '' = the usual one")
-
-
-class TreePrefs(BaseModel):
-    tree_open: list[str] | None = Field(None, max_length=5000)
-    language: str | None = Field(None, max_length=5)
-    accent: str | None = Field(None, max_length=20, description="colour of the look: one of palette.css, '' = the app's own")
-    pins: list[str] | None = Field(None, max_length=100, description="albums pinned to the start page, in order")
-    quiet: list[str] | None = Field(None, max_length=50, description="questions this person no longer wants asked")
-
-
-class SetupIn(BaseModel):
-    username: str = Field(max_length=100)
-    password: str = Field(max_length=1000)
-    display_name: str = Field("", max_length=100)
-
-
-class Login(BaseModel):
-    username: str = Field(max_length=100)
-    password: str = Field(max_length=1000)
-    code: str | None = Field(None, max_length=20, description="second factor: app code or recovery code")
-
-
-class PasswordChange(BaseModel):
-    old: str = Field(max_length=1000)
-    new: str = Field(max_length=1000)
-
-
-class PasswordConfirm(BaseModel):
-    password: str = Field(max_length=1000)
-
-
-class CodeIn(BaseModel):
-    code: str = Field(max_length=20)
-
-
-class TotpOff(BaseModel):
-    password: str = Field(max_length=1000)
-    code: str = Field(max_length=20)
-
-
-class SecurityChange(BaseModel):
-    internal_networks: str | None = Field(None, max_length=2000)
-    require_2fa_external: bool | None = None
-    require_2fa_internal: bool | None = None
-    min_password: int | None = None
-    ntfy_url: str | None = Field(None, max_length=500)
-    ntfy_token: str | None = Field(None, max_length=200)
-    clear_ntfy_token: bool = False
-    notify_external_login: bool | None = None
-    notify_lockout: bool | None = None
-    notify_2fa_changes: bool | None = None
-    oidc_enabled: bool | None = None
-    oidc_issuer: str | None = Field(None, max_length=500)
-    oidc_client_id: str | None = Field(None, max_length=200)
-    oidc_client_secret: str | None = Field(None, max_length=500)
-    clear_oidc_secret: bool = False
-    oidc_name: str | None = Field(None, max_length=60)
-    oidc_auto_create: bool | None = None
-
-
-class NewUser(BaseModel):
-    name: str = Field(max_length=100)
-    password: str = Field(max_length=1000)
-    display_name: str = Field("", max_length=100)
-    is_admin: bool = False
-    areas: dict[str, str] = Field(default_factory=dict)
-
-
-class UserChange(BaseModel):
-    display_name: str | None = Field(None, max_length=100)
-    password: str | None = Field(None, max_length=1000)
-    is_admin: bool | None = None
-    areas: dict[str, str] | None = None
-    reset_totp: bool = False
-    sign_out: bool = False
 
 
 class Change(BaseModel):
@@ -271,13 +222,7 @@ class ManyChange(Many):
     change: Change
 
 
-class AIChange(BaseModel):
-    enabled: bool | None = None
-    provider: str | None = Field(None, max_length=20)
-    model: str | None = Field(None, max_length=200)
-    api_key: str | None = Field(None, max_length=500)
-    clear_key: bool = False
-    base_url: str | None = Field(None, max_length=500)
+class AIChange(ai_settings.AIChange):
     monthly_limit_usd: float | None = Field(None, ge=0, le=100000)
     excluded_areas: list[str] | None = None
     prompts: list[dict] | None = None
@@ -405,9 +350,11 @@ def _worker(app: FastAPI, stop: threading.Event) -> None:
                 log.info("index: %s new or changed, %s gone", result.get("added"), result.get("removed"))
                 app.state.changes.notify("photos", "inbox")    # changed outside: Finder, phone, sync
             if not settings.readonly:
-                gone = app.state.trash.purge(app.state.prefs.load()["trash_days"])
+                gone = app.state.trash.purge(app.state.options.load()["trash_days"])
                 if gone:
                     log.info("trash: %s photos removed for good after their time", gone)
+        except DamagedFile as exc:
+            log.error("%s is damaged (%s): nothing leaves the trash until it is repaired", exc.path.name, exc.why)
         except Exception:
             log.exception("scan failed")
         app.state.faces_wake.set()
@@ -418,6 +365,7 @@ def _worker(app: FastAPI, stop: threading.Event) -> None:
 
 def _decisions_worker(app: FastAPI, stop: threading.Event) -> None:
     """Keeps the plain copy of what was decided, beside the photos, up to date."""
+    damaged = ""
     while not stop.wait(20):
         if app.state.index.progress["running"]:
             continue                        # paths are on the move; write when they have settled
@@ -425,6 +373,11 @@ def _decisions_worker(app: FastAPI, stop: threading.Event) -> None:
             written = app.state.decisions.write()
             if written:
                 log.info("decisions: %s file(s) beside the photos brought up to date", written)
+            damaged = ""
+        except DamagedFile as exc:              # said once, not three times a minute
+            if damaged != exc.path.name:
+                log.error("%s is damaged (%s): the copies beside the photos stay as they are", exc.path.name, exc.why)
+            damaged = exc.path.name
         except Exception:
             log.exception("writing the decisions beside the photos failed")
 
@@ -467,21 +420,7 @@ def _inbox_worker(app: FastAPI, stop: threading.Event) -> None:
             log.exception("inbox proposals failed")
 
 
-class ApiKeyIn(BaseModel):
-    name: str = Field(max_length=60)
-    right: str = Field("write", pattern="^(read|write)$", description="write: as an administrator; read: only look")
-
-
-class ApiKeyChange(BaseModel):
-    name: str | None = Field(None, max_length=60)
-    right: str | None = Field(None, pattern="^(read|write)$")
-
-
 class McpSwitch(BaseModel):
-    on: bool
-
-
-class UpdateSwitch(BaseModel):
     on: bool
 
 
@@ -521,58 +460,40 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
         openapi_url="/api/openapi.json",
     )
     app.state.settings = settings
+    settings.data.mkdir(parents=True, exist_ok=True)
+    only_one_process(settings.data)          # before the index: a second process must not touch it
+    prepare(app, auth, settings.data, users=UserStore(settings.users_path, account=Account),
+            internal_networks=settings.internal_networks, api_token=settings.api_token, oidc=settings.oidc)
     app.state.index = Index(settings.db_path, settings.photos, settings.thumbs)
-    app.state.users = UserStore(settings.users_path)
-    app.state.sessions = SessionStore(settings.data / "sessions.json")
-    app.state.security = SecurityStore(settings.data / "security.json")
-    app.state.users.min_password = lambda: app.state.security.load().min_password
-    app.state.notify = Notifier(app.state.security)
-    app.state.networks = Networks(app.state.security.load().internal_networks or settings.internal_networks)
-    app.state.security.import_api_token(settings.api_token)
-    app.state.apikeys = ApiKeyStore(settings.data / "apikeys.json")
-    # the single key from before goes on working as a named key that may write; the settings file forgets it
-    old = app.state.security.load().api_token
-    if old and app.state.apikeys.take_over(old, "API"):
-        app.state.security.set_api_token("")
-        log.info("API key taken over as the named key \"API\"; manage it under Settings → Connections from now on")
-    app.state.guard = LoginGuard()
-    if app.state.security.import_oidc(settings.oidc):
-        log.info("sign-in provider taken over from AUGENBLICK_OIDC_*; manage it under Settings → Security from now on")
-
-    def _provider() -> OidcSettings:
-        c = app.state.security.load()
-        if not c.oidc_enabled:
-            return OidcSettings()
-        return OidcSettings(issuer=c.oidc_issuer, client_id=c.oidc_client_id, client_secret=c.oidc_client_secret,
-                            name=c.oidc_name or "Pocket ID", auto_create=c.oidc_auto_create)
-
-    app.state.oidc = Oidc(_provider)
     app.state.wake = threading.Event()
-    app.state.changes = Changes()
-    app.state.update_check = UpdateCheck("augenblick", __version__, settings.data)
     app.state.faces_wake = threading.Event()
     app.state.inbox_wake = threading.Event()
     index: Index = app.state.index
     index.geo = Geo(settings.geo_path)
     journal = app.state.journal = Journal(settings.journal_path)
     editor = app.state.editor = Editor(settings.photos, settings.tmp, index, journal)
-    prefs = app.state.prefs = Prefs(settings.data / "settings.json")
-    app.state.user_prefs = PrefsStore(settings.data / "prefs.json")
-    ai = app.state.ai = AIService(settings.data / "ai.json")
+    options = app.state.options = Options(settings.data / "settings.json")
+    app.state.prefs = PrefsStore(settings.data / "prefs.json")
+    ai = app.state.ai = AIService(settings.data / "ai.json", AIConfig)
     proposals = app.state.proposals = Proposals(settings.data / "proposals.db")
-    index.planner = Rules(prefs.load()["sort_rules"])
 
     def area_options() -> dict[str, dict]:
         """What each area does without – nothing is stored for an area that wants everything."""
         return {name: {"places": bool(opt.get("places", True)), "dates": bool(opt.get("dates", True))}
-                for name, opt in prefs.load()["areas"].items() if isinstance(opt, dict)}
+                for name, opt in options.load()["areas"].items() if isinstance(opt, dict)}
 
     def apply_area_options() -> None:
-        options = area_options()
-        index.no_places = frozenset(name for name, opt in options.items() if not opt["places"])
-        index.no_dates = frozenset(name for name, opt in options.items() if not opt["dates"])
+        wants = area_options()
+        index.no_places = frozenset(name for name, opt in wants.items() if not opt["places"])
+        index.no_dates = frozenset(name for name, opt in wants.items() if not opt["dates"])
 
-    apply_area_options()
+    index.planner = Rules([])
+    try:
+        index.planner = Rules(options.load()["sort_rules"])
+        apply_area_options()
+    except DamagedFile as exc:              # start all the same, to say so: nothing is sorted or purged until then
+        log.error("%s is damaged (%s) and stays as it is. Repair it or put it back from a backup, then restart.",
+                  exc.path, exc.why)
     sorter = app.state.sorter = Sorter(settings.photos, index, journal, editor._lock)
     later = app.state.later = Later()
     later.on_done = lambda: app.state.changes.notify("photos")
@@ -584,7 +505,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
                                        Engine(settings.models_path), settings.faces_load, settings.ignored_path)
 
     dupes = app.state.dupes = Dupes(settings.dupes_path, settings.apart_path, settings.photos, settings.thumbs, index)
-    decisions = app.state.decisions = Decisions(settings.photos, index, prefs, settings.ignored_path, settings.apart_path)
+    decisions = app.state.decisions = Decisions(settings.photos, index, options, settings.ignored_path, settings.apart_path)
 
     def follow_turn(old: str, new: str, n: int, path: str) -> None:
         moved = decisions.turned(old, new, n, path)
@@ -600,12 +521,14 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
         back = decisions.restore()
         if back:
             log.info("decisions taken back from the files beside the photos: %s", back)
+    except DamagedFile:
+        pass                                # said above; what stands beside the photos stays there
     except Exception:
         log.exception("reading the decisions beside the photos failed")
 
     def face_areas() -> list[str]:
         """The areas faces are looked for in – each one is switched on by itself."""
-        stored = prefs.load()["faces"]
+        stored = options.load()["faces"]
         names = [a["name"] for a in index.areas()]
         if stored is True:
             return names
@@ -627,407 +550,31 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
         chosen = set(wanted.split(","))
         return [a for a in allowed if a in chosen]
 
-    def start_session(request: Request, response: Response, name: str, external: bool, mfa: bool) -> None:
-        token = app.state.sessions.create(name, ip=client_ip(request), agent=request.headers.get("user-agent", ""),
-                                          external=external, mfa=mfa)
-        response.set_cookie(cookie_name(request), token, max_age=SessionStore.max_age(external),
-                            httponly=True, samesite="lax", secure=is_https(request), path="/")
-
     # ----------------------------------------------------------- public
 
     @app.get("/api/version", tags=["system"])
     def version():
         return {"name": "Augenblick!", "version": __version__}
 
-    @app.post("/api/login", tags=["auth"])
-    def login(body: Login, request: Request, response: Response):
-        name = body.username.strip().lower()
-        external = is_external(request)
-        ip = client_ip(request)
-        guard: LoginGuard = app.state.guard
-
-        def refuse(status: int, detail: str, count: bool = True):
-            if count:
-                failures, seconds = guard.fail(name, external)
-                if seconds and failures % 5 == 0:
-                    app.state.notify.send(
-                        "notify_lockout", "lock.title", "lock.body", priority=4, tags="warning",
-                        user=name, count=failures, ip=ip, minutes=max(1, seconds // 60),
-                        where=app.state.notify.text("where.ext" if external else "where.int"))
-            raise HTTPException(status_code=status, detail=detail)
-
-        wait = guard.begin(name, external)
-        if wait:
-            raise HTTPException(status_code=429, detail="locked", headers={"Retry-After": str(wait)})
-        try:
-            account = app.state.users.authenticate(name, body.password)
-            if not account:
-                refuse(401, "invalid credentials")
-            policy = app.state.security.load()
-            if external and policy.require_2fa_external and not account.has_totp:
-                refuse(403, "second factor required outside", count=False)
-            mfa = False
-            if account.has_totp and (external or policy.require_2fa_internal or body.code):
-                if not body.code:
-                    raise HTTPException(status_code=401, detail="code required")
-                if not app.state.users.second_factor(name, body.code):
-                    refuse(401, "invalid code")
-                mfa = True
-            guard.success(name, external)
-            start_session(request, response, name, external, mfa)
-            if external:
-                app.state.notify.send("notify_external_login", "external.title", "external.body", user=name, ip=ip,
-                                      agent=describe_agent(request.headers.get("user-agent", "")))
-            return account.public()
-        finally:
-            guard.end(name, external)
-
-    @app.get("/api/setup", tags=["auth"])
-    def setup_state(request: Request):
-        """Is this a fresh installation without any account? Then the first administrator is created here.
-        `provider` names the sign-in provider (Pocket ID …) if one is set up, else it is null."""
-        oidc: Oidc = app.state.oidc
-        return {"needed": not app.state.users.all(), "home": not is_external(request),
-                "provider": oidc.settings.name if oidc.enabled else None}
-
-    def _callback_url(request: Request) -> str:
-        scheme = "https" if is_https(request) else request.url.scheme
-        host = request.headers.get("host", request.url.netloc)
-        return f"{scheme}://{host}/api/oidc/callback"
-
-    def _back(reason: str = "") -> RedirectResponse:
-        return RedirectResponse("/" + (f"?oidc={reason}" if reason else ""), status_code=303)
-
-    @app.get("/api/oidc/login", tags=["auth"], include_in_schema=False)
-    def oidc_login(request: Request):
-        """Off to the sign-in provider. If it does not answer, back to the own sign-in with a reason."""
-        oidc: Oidc = app.state.oidc
-        if not oidc.enabled:
-            raise HTTPException(status_code=404, detail="no sign-in provider")
-        try:
-            return RedirectResponse(oidc.begin(_callback_url(request)), status_code=303)
-        except OidcError as exc:
-            log.warning("sign-in provider: %s", exc)
-            return _back("unreachable")
-
-    @app.get("/api/oidc/callback", tags=["auth"], include_in_schema=False)
-    def oidc_callback(request: Request, code: str = "", state: str = "", error: str = ""):
-        oidc: Oidc = app.state.oidc
-        if not oidc.enabled:
-            raise HTTPException(status_code=404, detail="no sign-in provider")
-        if error or not code or not state:
-            return _back("denied" if error == "access_denied" else "failed")
-        try:
-            claims = oidc.finish(state[:200], code[:2000])
-        except OidcError as exc:
-            log.warning("sign-in provider: %s", exc)
-            return _back({"provider unreachable": "unreachable", "expired": "expired"}.get(str(exc), "failed"))
-        username = str(claims.get("preferred_username") or "")
-        display = str(claims.get("name") or claims.get("given_name") or username)
-        account, how = app.state.users.from_provider(str(claims["sub"]), username, display,
-                                                     create=oidc.settings.auto_create)
-        if not account:
-            log.info("sign-in provider: no account for %r", username)
-            return _back("noaccount")
-        if how != "known":
-            log.info("sign-in provider: account %r %s", account.name, how)
-        external = is_external(request)
-        ip = client_ip(request)
-        agent = request.headers.get("user-agent", "")
-        # the provider asked for the passkey: that counts as the second factor
-        token = app.state.sessions.create(account.name, ip=ip, agent=agent, external=external, mfa=True)
-        response = _back()
-        response.set_cookie(
-            cookie_name(request), token, max_age=SessionStore.max_age(external),
-            httponly=True, samesite="lax", secure=is_https(request), path="/",
-        )
-        if external:
-            app.state.notify.send("notify_external_login", "external.title", "external.body",
-                                  user=account.name, ip=ip, agent=describe_agent(agent))
-        return response
-
-    @app.post("/api/setup", tags=["auth"], status_code=201)
-    def setup(body: SetupIn, request: Request, response: Response):
-        """Create the first administrator – only while there is no account, and only from the home network."""
-        if app.state.users.all():
-            raise HTTPException(status_code=409, detail="already set up")
-        if is_external(request):
-            raise HTTPException(status_code=403, detail="first setup only from the home network")
-        try:
-            account = app.state.users.create(body.username, body.password, body.display_name,
-                                             is_admin=True, only_if_empty=True)
-        except UserError as exc:
-            raise HTTPException(status_code=409 if "already" in str(exc) else 400, detail=str(exc)) from exc
-        log.info("first administrator %r created on the setup page", account.name)
-        start_session(request, response, account.name, False, False)
-        return account.public()
-
-    @app.post("/api/logout", tags=["auth"])
-    def logout(request: Request, response: Response):
-        token = session_token(request)
-        if token:
-            app.state.sessions.revoke_token(token)
-        response.delete_cookie(cookie_name(request), path="/", secure=is_https(request), httponly=True)
-        return {"ok": True}
-
     # ------------------------------------------------------ authenticated
 
-    @app.get("/api/me", tags=["auth"])
-    def me(request: Request, user: User = Depends(current_user)):
-        areas = allowed_areas(user)
-        account = app.state.users.get(user.name)
-        return {"name": user.name, "display_name": user.display_name, "is_admin": user.is_admin, "areas": areas,
-                "readonly": settings.readonly,
-                "totp": bool(account and account.has_totp),
-                "min_password": app.state.security.load().min_password,
-                "recovery_left": account.public()["recovery_left"] if account else 0,
-                "external": is_external(request),
+    def more_me(request: Request, user: User) -> dict:
+        areas, mine = allowed_areas(user), app.state.prefs.get(user.name)
+        return {"areas": areas, "readonly": settings.readonly,
                 "write": [] if settings.readonly else [a for a in areas if user.can_write(a)],
-                "sorting": bool(index.planner.rules), "sort_modes": prefs.load()["sort_modes"],
-                "language": app.state.user_prefs.get(user.name)["language"],
-                "accent": app.state.user_prefs.get(user.name)["accent"]}
+                "sorting": bool(index.planner.rules), "sort_modes": options.load()["sort_modes"],
+                "language": mine["language"], "accent": mine["accent"]}
 
-    @app.get("/api/me/prefs", tags=["auth"])
-    def my_prefs(user: User = Depends(current_user)):
-        return app.state.user_prefs.get(user.name)
-
-    @app.put("/api/me/prefs", tags=["auth"])
-    def put_my_prefs(body: TreePrefs, user: User = Depends(current_user)):
-        """What follows the account from device to device: the language of the interface and the colour of the look."""
-        if body.language is not None:
-            try:
-                app.state.user_prefs.set_language(user.name, body.language)
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if body.accent is not None:
-            try:
-                app.state.user_prefs.set_accent(user.name, body.accent)
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if body.tree_open is not None:
-            app.state.user_prefs.set_tree_open(user.name, body.tree_open)
-        if body.pins is not None:
-            app.state.user_prefs.set_pins(user.name, body.pins)
-        if body.quiet is not None:
-            app.state.user_prefs.set_quiet(user.name, body.quiet)
-        return app.state.user_prefs.get(user.name)
-
-    def confirm(name: str, request: Request, check) -> bool:
-        """Password or code asked again while signed in: the same brake as at the sign-in, so a
-        stolen session cannot be used to try passwords or codes without end."""
-        guard: LoginGuard = app.state.guard
-        external = is_external(request)
-        wait = guard.begin(name, external)
-        if wait:
-            raise HTTPException(status_code=429, detail="locked", headers={"Retry-After": str(wait)})
-        try:
-            if check():
-                return True
-            guard.fail(name, external)
-            return False
-        finally:
-            guard.end(name, external)
-
-    @app.post("/api/me/password", tags=["auth"])
-    def change_own_password(body: PasswordChange, request: Request, user: User = Depends(current_user)):
-        if not confirm(user.name, request, lambda: app.state.users.authenticate(user.name, body.old)):
-            raise HTTPException(status_code=403, detail="wrong password")
-        try:
-            app.state.users.update(user.name, password=body.new)
-        except UserError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return {"ok": True, "signed_out": app.state.sessions.revoke(user.name, keep_token=session_token(request))}
-
-    def _account_user(user: User):
-        account = app.state.users.get(user.name)
-        if not account:
-            raise HTTPException(status_code=400, detail="only for personal accounts")
-        return account
-
-    @app.get("/api/me/sessions", tags=["auth"])
-    def my_sessions(request: Request, user: User = Depends(current_user)):
-        """The devices this account is signed in on."""
-        mine = app.state.sessions.get(session_token(request))
-        return [{"id": s.id, "device": describe_agent(s.agent), "agent": s.agent, "ip": s.ip,
-                 "created": s.created, "last_seen": s.last_seen, "expires": s.expires,
-                 "external": s.external, "mfa": s.mfa, "current": bool(mine and mine.id == s.id)}
-                for s in app.state.sessions.for_user(user.name)]
-
-    @app.delete("/api/me/sessions/{session_id}", tags=["auth"])
-    def end_session(session_id: str, user: User = Depends(current_user)):
-        if not app.state.sessions.revoke(user.name, session_id=session_id):
-            raise HTTPException(status_code=404, detail="unknown session")
-        return {"ok": True}
-
-    @app.post("/api/me/sessions/others", tags=["auth"])
-    def end_other_sessions(request: Request, user: User = Depends(current_user)):
-        return {"signed_out": app.state.sessions.revoke(user.name, keep_token=session_token(request))}
-
-    @app.post("/api/me/totp/setup", tags=["auth"])
-    def totp_setup(body: PasswordConfirm, request: Request, user: User = Depends(current_user)):
-        account = _account_user(user)
-        if not confirm(user.name, request, lambda: app.state.users.authenticate(user.name, body.password)):
-            raise HTTPException(status_code=403, detail="wrong password")
-        if account.has_totp:
-            raise HTTPException(status_code=400, detail="second factor already on")
-        secret = app.state.users.totp_begin(user.name)
-        uri = otpauth_uri(secret, user.name)
-        return {"secret": " ".join(secret[i:i + 4] for i in range(0, len(secret), 4)),
-                "uri": uri, "qr": qr_data_uri(uri)}
-
-    @app.post("/api/me/totp/enable", tags=["auth"])
-    def totp_enable(body: CodeIn, request: Request, user: User = Depends(current_user)):
-        _account_user(user)
-        try:
-            codes = app.state.users.totp_confirm(user.name, body.code)
-        except UserError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        token = session_token(request)
-        app.state.sessions.mark_mfa(token)
-        # sessions from before the second factor existed must not stay valid
-        app.state.sessions.revoke(user.name, keep_token=token)
-        app.state.notify.send("notify_2fa_changes", "2fa.on.title", "2fa.on.body", tags="key", user=user.name)
-        return {"recovery_codes": codes}
-
-    @app.post("/api/me/totp/disable", tags=["auth"])
-    def totp_disable(body: TotpOff, request: Request, user: User = Depends(current_user)):
-        _account_user(user)
-        if not confirm(user.name, request, lambda: app.state.users.authenticate(user.name, body.password)):
-            raise HTTPException(status_code=403, detail="wrong password")
-        if not confirm(user.name, request, lambda: app.state.users.second_factor(user.name, body.code)):
-            raise HTTPException(status_code=400, detail="invalid code")
-        app.state.users.totp_off(user.name)
-        app.state.notify.send("notify_2fa_changes", "2fa.off.title", "2fa.off.body", priority=4,
-                              tags="warning", user=user.name, by=user.name)
-        return {"ok": True}
-
-    @app.post("/api/me/totp/recovery", tags=["auth"])
-    def totp_recovery(body: CodeIn, request: Request, user: User = Depends(current_user)):
-        _account_user(user)
-        if not confirm(user.name, request, lambda: app.state.users.second_factor(user.name, body.code) == "totp"):
-            raise HTTPException(status_code=400, detail="invalid code")
-        return {"recovery_codes": app.state.users.new_recovery(user.name)}
-
-    @app.get("/api/security", tags=["security"])
-    def get_security(request: Request, user: User = Depends(require_admin)):
-        accounts = app.state.users.all()
-        return {**app.state.security.load().public(), "api_keys": len(app.state.apikeys.all()),
-                "without_2fa": [a.name for a in accounts if not a.has_totp],
-                "networks_default": settings.internal_networks or ", ".join(DEFAULT_INTERNAL),
-                "client_ip": client_ip(request), "oidc_callback": _callback_url(request),
-                "oidc_linked": [a.name for a in accounts if a.oidc_sub]}
-
-    @app.put("/api/security", tags=["security"])
-    def put_security(body: SecurityChange, request: Request, user: User = Depends(require_admin)):
-        changes = body.model_dump(exclude_unset=True)
-        chosen = app.state.user_prefs.get(user.name) if user.name != "api" else {}
-        if chosen.get("language") in LANGUAGES:             # notifications speak the language of whoever set them up
-            changes["language"] = chosen["language"]
-        if changes.get("require_2fa_external"):
-            account = app.state.users.get(user.name)
-            if account and not account.has_totp:
-                raise HTTPException(status_code=400, detail="set up your own second factor first")
-        if "internal_networks" in changes and changes["internal_networks"] is not None:
-            try:
-                spec = normalise_networks(changes["internal_networks"])
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            here = client_ip(request)
-            # whoever saves from home must stay at home, or the next sign-in suddenly asks for a code
-            if app.state.networks.is_internal(here) and not Networks(spec or settings.internal_networks).is_internal(here):
-                raise HTTPException(status_code=400, detail=f"your own address {here} would no longer count as home")
-        try:
-            config = app.state.security.update(changes)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        app.state.networks = Networks(config.internal_networks or settings.internal_networks)
-        app.state.oidc.forget()
-        return get_security(request, user)
-
-    @app.post("/api/security/oidc/test", tags=["security"])
-    def test_oidc(user: User = Depends(require_admin)):
-        """Ask the provider for its description with the saved address – does it answer, is it the right one?"""
-        c = app.state.security.load()
-        if not c.oidc_issuer:
-            raise HTTPException(status_code=400, detail="no provider address")
-        probe = Oidc(OidcSettings(issuer=c.oidc_issuer, client_id="-", client_secret="-"))
-        try:
-            meta = probe.metadata()
-        except OidcError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
-        return {"ok": True, "issuer": meta["issuer"]}
-
-    def _key_error(exc: ApiKeyError):
-        return HTTPException(status_code=404 if "unknown" in str(exc) else 409 if "exists" in str(exc) else 400,
-                             detail=str(exc))
-
-    @app.get("/api/security/api-keys", tags=["security"])
-    def list_api_keys(user: User = Depends(require_admin)):
-        """All API keys with name, right and when they were made and last used – never the key itself."""
-        return [k.public() for k in app.state.apikeys.all()]
-
-    @app.post("/api/security/api-keys", tags=["security"], status_code=201)
-    def new_api_key(body: ApiKeyIn, user: User = Depends(require_admin)):
-        """A new key. ``token`` is in this answer only – it is stored as a hash and cannot be shown again."""
-        try:
-            key, token = app.state.apikeys.create(body.name, body.right)
-        except ApiKeyError as exc:
-            raise _key_error(exc) from exc
-        return {**key.public(), "token": token}
-
-    @app.patch("/api/security/api-keys/{key_id}", tags=["security"])
-    def change_api_key(key_id: str, body: ApiKeyChange, user: User = Depends(require_admin)):
-        try:
-            return app.state.apikeys.change(key_id, body.name, body.right).public()
-        except ApiKeyError as exc:
-            raise _key_error(exc) from exc
-
-    @app.post("/api/security/api-keys/{key_id}/renew", tags=["security"])
-    def renew_api_key(key_id: str, user: User = Depends(require_admin)):
-        """Same name and right, new secret; the old secret stops working at once."""
-        try:
-            key, token = app.state.apikeys.renew(key_id)
-        except ApiKeyError as exc:
-            raise _key_error(exc) from exc
-        return {**key.public(), "token": token}
-
-    @app.delete("/api/security/api-keys/{key_id}", tags=["security"])
-    def delete_api_key(key_id: str, user: User = Depends(require_admin)):
-        try:
-            app.state.apikeys.delete(key_id)
-        except ApiKeyError as exc:
-            raise _key_error(exc) from exc
-        return {"ok": True}
-
-    @app.post("/api/security/test", tags=["security"])
-    def test_security(user: User = Depends(require_admin)):
-        error = app.state.notify.send("", "test.title", "test.body", wait=True, tags="white_check_mark")
-        if error:
-            raise HTTPException(status_code=400, detail=error)
-        return {"ok": True}
+    # sign-in, own account, accounts, security, API keys – the same in every app
+    add_routes(app, auth, more_me=more_me, language=lambda user: app.state.prefs.get(user.name)["language"],
+               on_delete=app.state.prefs.forget)
+    add_prefs(app, auth, change=TreePrefs)
+    add_updates(app, auth, UpdateCheck("augenblick", __version__, settings.data, UPDATE_SERVICE))
 
     @app.get("/api/status", tags=["system"])
     def status(user: User = Depends(current_user)):
         return {"version": __version__, "photos": index.count(), "scan": dict(index.progress),
                 "readonly": settings.readonly, "support": SUPPORT_URL}
-
-    @app.get("/api/update", tags=["system"])
-    def get_update(user: User = Depends(current_user)):
-        """Update check (version.worldgate.de): installed and newest version. Only admins see the details."""
-        info = app.state.update_check.public()
-        return info if user.is_admin else {"installed": info["installed"]}
-
-    @app.put("/api/update", tags=["system"])
-    def put_update(body: UpdateSwitch, user: User = Depends(require_admin)):
-        if app.state.update_check.public()["locked"]:
-            raise HTTPException(status_code=409, detail="switched off by VERSIONSPRUEFUNG=0")
-        return app.state.update_check.set_enabled(body.on)
-
-    @app.post("/api/update/check", tags=["system"])
-    def check_update(user: User = Depends(require_admin)):
-        if not app.state.update_check.enabled():
-            raise HTTPException(status_code=409, detail="update check is switched off")
-        return app.state.update_check.check()
 
     @app.post("/api/rescan", tags=["system"])
     def rescan(user: User = Depends(require_admin)):
@@ -1053,9 +600,9 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
 
     @app.get("/api/areas", tags=["photos"])
     def areas(user: User = Depends(current_user)):
-        options = area_options()
+        wants = area_options()
         arrives = app.state.inbox.areas()       # where phones upload to: the inbox
-        return [{**a, **options.get(a["name"], {"places": True, "dates": True}), "inbox": a["name"] in arrives}
+        return [{**a, **wants.get(a["name"], {"places": True, "dates": True}), "inbox": a["name"] in arrives}
                 for a in index.areas() if user.can_read(a["name"])]
 
     def known_area(name: str) -> dict:
@@ -1081,7 +628,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
         except OSError as exc:
             raise HTTPException(status_code=400, detail=f"cannot create the folder: {exc.strerror}") from exc
         if not (body.places and body.dates):
-            prefs.save(areas={**prefs.load()["areas"], name: {"places": body.places, "dates": body.dates}})
+            options.save(areas={**options.load()["areas"], name: {"places": body.places, "dates": body.dates}})
             apply_area_options()
         return {"name": name, "count": 0, "places": body.places, "dates": body.dates}
 
@@ -1089,12 +636,12 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
     def area_change(name: str, body: AreaOptions, user: User = Depends(require_admin)):
         """Whether the pictures of an area need a place and a date. Changes no file."""
         known_area(name)
-        stored = dict(prefs.load()["areas"])
+        stored = dict(options.load()["areas"])
         if body.places and body.dates:
             stored.pop(name, None)
         else:
             stored[name] = {"places": body.places, "dates": body.dates}
-        prefs.save(areas=stored)
+        options.save(areas=stored)
         apply_area_options()
         index.relocate()        # the place names of this area come or go, without reading a file
         return {"name": name, "places": body.places, "dates": body.dates}
@@ -1113,9 +660,9 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
             shutil.rmtree(target)
         except OSError as exc:
             raise HTTPException(status_code=400, detail=f"cannot remove the folder: {exc.strerror}") from exc
-        stored = dict(prefs.load()["areas"])
+        stored = dict(options.load()["areas"])
         if stored.pop(name, None) is not None:
-            prefs.save(areas=stored)
+            options.save(areas=stored)
             apply_area_options()
         return {"ok": True}
 
@@ -1173,7 +720,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
         chosen = pick_areas(user, areas)
         albums = {a["path"]: a for a in index.album_tree(chosen)}
         pins = []
-        for path in app.state.user_prefs.get(user.name)["pins"]:
+        for path in app.state.prefs.get(user.name)["pins"]:
             album = albums.get(path)
             if album:       # an album nobody can see from here, or one that is gone, is left out
                 pins.append({"path": path, "name": album["name"], "count": album["total"],
@@ -1339,7 +886,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
     def changed(photo: dict, change: dict, name: str, batch: str | None) -> dict:
         """Change a photo; where the area says so, put it where its new date belongs right away."""
         record = editor.change(photo, change, name, batch)
-        if record["misfit"] and prefs.load()["sort_modes"].get(record["area"]) == "auto":
+        if record["misfit"] and options.load()["sort_modes"].get(record["area"]) == "auto":
             try:
                 record = sorter.move(record, name, batch)
             except SortError as exc:
@@ -1506,13 +1053,13 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
         """Who is named on the photos – the names stand in the photos themselves, this is the overview.
         `face` is the found face that stands for the person in lists (its picture: /api/faces/{face}/thumb)."""
         chosen = pick_areas(user, areas)
-        faces = people.covers(face_scope(chosen), prefs.load()["covers"])
+        faces = people.covers(face_scope(chosen), options.load()["covers"])
         return [dict(person, face=faces.get(person["name"])) for person in index.people(chosen)]
 
     @app.get("/api/spots", tags=["changes"])
     def spots(user: User = Depends(current_user)):
         """The places one picks again and again – home, the parents, the holiday flat."""
-        return prefs.load()["spots"]
+        return options.load()["spots"]
 
     @app.put("/api/spots", tags=["changes"])
     def save_spots(body: SpotsIn, user: User = Depends(require_admin)):
@@ -1526,7 +1073,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
                 raise HTTPException(status_code=422, detail="place name used twice")
             seen.add(name.casefold())
             clean.append({"name": name, "lat": round(spot.lat, 6), "lon": round(spot.lon, 6)})
-        return prefs.save(spots=clean)["spots"]
+        return options.save(spots=clean)["spots"]
 
     @app.put("/api/people/cover", tags=["people"])
     def person_cover(body: Cover, user: User = Depends(current_user)):
@@ -1537,9 +1084,9 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
         name = clean_name(body.name)
         if not name:
             raise HTTPException(status_code=422, detail="no name")
-        covers = dict(prefs.load()["covers"])
+        covers = dict(options.load()["covers"])
         covers[name] = {"hash": face["hash"], "box": [face["x"], face["y"], face["w"], face["h"]]}
-        prefs.save(covers=covers)
+        options.save(covers=covers)
         return {"name": name, "face": body.face}
 
     @app.post("/api/people/rename", tags=["people"], status_code=202)
@@ -1641,7 +1188,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
         on = set(face_areas())
         for name, enabled in body.areas.items():
             (on.add if enabled else on.discard)(name)
-        prefs.save(faces=sorted(on & {a["name"] for a in index.areas()}))
+        options.save(faces=sorted(on & {a["name"] for a in index.areas()}))
         app.state.faces_wake.set()
         return faces_state(user)
 
@@ -2056,7 +1603,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
     # ----------------------------------------------------------- sorting
 
     def sorting_state() -> dict:
-        stored = prefs.load()
+        stored = options.load()
         return {"rules": stored["sort_rules"], "modes": stored["sort_modes"], "blocks": list(TOKENS),
                 "misfits": index.count_where([a["name"] for a in index.areas()], misfit=True)}
 
@@ -2072,7 +1619,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
         except SortError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         modes = {area: mode for area, mode in body.modes.items() if mode in MODES}
-        prefs.save(sort_rules=rules, sort_modes=modes)
+        options.save(sort_rules=rules, sort_modes=modes)
         index.planner = Rules(rules)
         index.replan()
         return sorting_state()
@@ -2246,40 +1793,15 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
 
     # ---------------------------------------------------------------- AI
 
-    def ai_state(lang: str = "de") -> dict:
-        config = ai.load()
+    def ai_state(config: AIConfig, request: Request) -> dict:
         data = config.public()
-        offered, default = prompts_of(config, lang)
+        offered, default = prompts_of(config, request_lang(request))
         data["builtin"] = not config.prompts
         data["prompts"] = offered
         data["default_prompt"] = default
         return data
 
-    @app.get("/api/ai", tags=["ai"])
-    def get_ai(user: User = Depends(require_admin), lang: str = Depends(request_lang)):
-        return ai_state(lang)
-
-    @app.put("/api/ai", tags=["ai"])
-    def put_ai(body: AIChange, user: User = Depends(require_admin), lang: str = Depends(request_lang)):
-        try:
-            ai.update(body.model_dump(exclude_unset=True))
-        except (AIError, ValueError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return ai_state(lang)
-
-    @app.get("/api/ai/models", tags=["ai"])
-    def ai_models(user: User = Depends(require_admin)):
-        """The models the chosen provider offers."""
-        return ai.list_models()
-
-    @app.post("/api/ai/test", tags=["ai"])
-    def ai_test(user: User = Depends(require_admin)):
-        """A tiny question to see whether provider, key and model work."""
-        try:
-            answer = ai.complete("Antworte mit genau einem Wort.", "Sag: bereit", max_tokens=2000, force=True)
-        except AIError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return {"answer": answer.text[:200], "model": answer.model, "seconds": answer.seconds, "cost": answer.cost}
+    add_ai(app, auth, change=AIChange, view=ai_state)
 
     @app.get("/api/ai/prompts", tags=["ai"])
     def ai_prompts(user: User = Depends(current_user), lang: str = Depends(request_lang)):
@@ -2396,7 +1918,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
             raise AIError("the picture cannot be read") from exc
         except Exception as exc:
             raise AIError("the picture cannot be read") from exc
-        prompt = photo_prompt(photo, task, index.common_keywords([photo["area"]]), prefs.load()["spots"])
+        prompt = photo_prompt(photo, task, index.common_keywords([photo["area"]]), options.load()["spots"])
         answer = ai.complete(in_language(PHOTO_SYSTEM, lang), prompt, max_tokens=4000, images=[picture], model=model)
         idea = parse_suggestion(answer.text)
         place = idea["place"]
@@ -2417,7 +1939,8 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
     # by one. It only fills what is empty – keywords where there are none, a description where
     # there is none – and every picture gets its line in the journal, so it can be taken back.
     STOCK_USER = "KI"
-    STOCK_STOPS = ("monthly limit reached", "AI is disabled", "API key rejected", "no API key", "unknown model")
+    STOCK_STOPS = ("monthly limit reached", "AI is disabled", "API key rejected", "no API key", "unknown model",
+                   "not an Anthropic key", "API key belongs to", "server address")
     STOCK_COST = 0.0006      # USD per picture with Haiku 5.5, measured on 2026-11-15
 
     def stock_model(config, wanted: str = "") -> str:
@@ -2445,7 +1968,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
         chosen = stock_model(config, model)
         price = PRICES.get(chosen) if config.provider == "anthropic" else None
         return {"waiting": len(waiting), "areas": areas, "model": chosen, "enabled": config.enabled,
-                "models": [{"id": m, "label": MODEL_LABELS.get(m, m)} for m in PRICES] if config.provider == "anthropic" else [],
+                "models": [{"id": m, "label": MODEL_LABELS[m]} for m in MODEL_LABELS] if config.provider == "anthropic" else [],
                 "cost": round(len(waiting) * STOCK_COST * price[0] / PRICES["claude-haiku-5-5"][0], 2) if price else None}
 
     @app.post("/api/ai/stock", tags=["ai"], status_code=202)
@@ -2689,7 +2212,7 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
 
     @app.get("/api/trash", tags=["trash"])
     def trash_list(user: User = Depends(current_user)):
-        days = prefs.load()["trash_days"]
+        days = options.load()["trash_days"]
         entries = trash.list(allowed_areas(user))
         for entry in entries:
             entry.pop("hash")
@@ -2741,62 +2264,18 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
 
     @app.put("/api/trash/settings", tags=["trash"])
     def trash_settings(body: TrashPrefs, user: User = Depends(require_admin)):
-        return {"days": prefs.save(trash_days=body.days)["trash_days"]}
-
-    # ------------------------------------------------------------- users
-
-    @app.get("/api/users", tags=["users"])
-    def list_users(user: User = Depends(require_admin)):
-        return [u.public() for u in app.state.users.all()]
-
-    @app.post("/api/users", tags=["users"], status_code=201)
-    def create_user(body: NewUser, user: User = Depends(require_admin)):
-        try:
-            return app.state.users.create(**body.model_dump()).public()
-        except UserError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    @app.patch("/api/users/{name}", tags=["users"])
-    def update_user(name: str, body: UserChange, user: User = Depends(require_admin)):
-        if name == user.name and body.is_admin is False:
-            raise HTTPException(status_code=400, detail="cannot remove your own admin role")
-        changes = body.model_dump(exclude_unset=True)
-        reset_totp = changes.pop("reset_totp", False)
-        sign_out = changes.pop("sign_out", False)
-        try:
-            account = app.state.users.update(name, **changes)
-            if reset_totp and account.has_totp:
-                app.state.users.totp_off(name)
-                app.state.notify.send("notify_2fa_changes", "2fa.off.title", "2fa.off.body", priority=4,
-                                      tags="warning", user=name, by=user.name)
-        except UserError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if (sign_out or changes.get("password") or reset_totp) and name != user.name:
-            app.state.sessions.revoke(name)
-        return app.state.users.get(name).public()
-
-    @app.delete("/api/users/{name}", tags=["users"])
-    def delete_user(name: str, user: User = Depends(require_admin)):
-        if name == user.name:
-            raise HTTPException(status_code=400, detail="cannot delete yourself")
-        try:
-            app.state.users.delete(name)
-        except UserError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        app.state.user_prefs.forget(name)
-        app.state.sessions.revoke(name)
-        return {"ok": True}
+        return {"days": options.save(trash_days=body.days)["trash_days"]}
 
     # ----------------------------------------------- AI assistants (MCP)
 
     @app.get("/api/mcp/settings", tags=["mcp"])
     def get_mcp(user: User = Depends(require_admin)):
         """Whether the MCP endpoint for AI assistants is on – off in a fresh installation."""
-        return {"on": bool(prefs.load()["mcp"]), "path": "/api/mcp"}
+        return {"on": bool(options.load()["mcp"]), "path": "/api/mcp"}
 
     @app.put("/api/mcp/settings", tags=["mcp"])
     def put_mcp(body: McpSwitch, user: User = Depends(require_admin)):
-        prefs.save(mcp=body.on)
+        options.save(mcp=body.on)
         return get_mcp(user)
 
     # the same functions again as tools for an AI assistant (Model Context Protocol)
@@ -2812,60 +2291,6 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
         inbox_accept=inbox_accept, delete_many=delete_many,
         trash_restore=trash_restore, journal_undo=journal_undo, writable_areas=lambda user: [] if settings.readonly
         else [a for a in allowed_areas(user) if user.can_write(a)]))
-
-    # -------------------------------------------------------- middleware
-
-    @app.middleware("http")
-    async def same_origin_only(request: Request, call_next):
-        """Changes only from pages of this very host (protection against cross-site requests).
-
-        Browsers say where a request comes from in Sec-Fetch-Site; older ones only send
-        Origin. Requests without either (scripts, the API token) carry no cookies of a
-        victim and pass.
-        """
-        if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path.startswith("/api/"):
-            site = request.headers.get("sec-fetch-site")
-            origin = request.headers.get("origin")
-            refused = False
-            if site:
-                refused = site not in ("same-origin", "none")
-            elif origin and origin != "null":
-                host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
-                refused = origin.split("://", 1)[-1].rstrip("/") != host.split(",")[0].strip()
-            elif origin == "null":
-                refused = True
-            if refused:
-                return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
-        return await call_next(request)
-
-    @app.middleware("http")
-    async def report_changes(request: Request, call_next):
-        """Every successful write tells the open pages what to reload (see changes.py)."""
-        response = await call_next(request)
-        if request.method in ("POST", "PUT", "PATCH", "DELETE") and response.status_code < 400:
-            topics = topics_for(request.url.path)
-            if topics:
-                app.state.changes.notify(*topics, origin=request.headers.get("x-client-id", ""))
-        return response
-
-    @app.get("/api/events", tags=["system"])
-    async def events(request: Request, user: User = Depends(current_user)):
-        """Server-Sent Events: `change` with the topics (photos, inbox, settings) after every write,
-        also from other pages, the API, MCP, scans and finished jobs; `resync` when the page should
-        reload all. Only topics, never pictures: each page reloads with its own rights."""
-        return StreamingResponse(
-            app.state.changes.stream(request.headers.get("last-event-id"), request.is_disconnected),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
-        )
-
-    @app.middleware("http")
-    async def no_stale_ui(request: Request, call_next):
-        """The UI must always be revalidated, otherwise a deploy shows the old version."""
-        response = await call_next(request)
-        if not request.url.path.startswith("/api/"):
-            response.headers["Cache-Control"] = "no-cache"
-        return response
 
     # ------------------------------------------------- upload from the phone
 
@@ -2939,36 +2364,13 @@ def create_app(settings: Settings | None = None, background: bool = True) -> Fas
     mount_upload(app, inbox, settings.photos, settings.readonly, client_ip, app.state.wake, sign=editor.sign,
                  max_bytes=max(1, int(settings.dav_max_gb * 1024 ** 3)))
 
-    outbound.install()          # keys and tokens never follow a redirect to another address
+    # --------------------------------------------------- around every request
 
-    @app.middleware("http")
-    async def docs_for_members(request: Request, call_next):
-        """The API description is for those who may use the API: signed in, or with a key."""
-        if request.url.path.startswith(("/api/docs", "/api/openapi.json", "/api/redoc")):
-            try:
-                current_user(request)
-            except HTTPException as exc:
-                return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
-        return await call_next(request)
-
-    @app.middleware("http")
-    async def security_headers(request: Request, call_next):
-        """Every answer says: do not guess the content type, do not show me in a frame of another
-        site (clickjacking), and do not tell other sites which page the link was on."""
-        response = await call_next(request)
-        headers = response.headers
-        headers.setdefault("X-Content-Type-Options", "nosniff")
-        headers.setdefault("X-Frame-Options", "SAMEORIGIN")
-        headers.setdefault("Referrer-Policy", "same-origin")
-        if "content-security-policy" not in headers:
-            headers["Content-Security-Policy"] = "frame-ancestors 'self'"
-        return response
-
-    # Outermost layer: the client address and scheme come from X-Forwarded-For/-Proto only when the
-    # connection itself comes from a trusted proxy, and then from the rightmost entry that is not one
-    # of them. Trusting everybody would let anyone on the internet claim a home address.
-    app.add_middleware(BodyLimit, limit=max(1, settings.max_upload_mb) * 1024 * 1024, skip=("/dav",))
-    app.add_middleware(ProxyHeadersMiddleware,
-                       trusted_hosts=settings.trusted_proxies or ", ".join(DEFAULT_INTERNAL))
+    add_changes(app, auth, ROUTE_TOPICS, quiet=("/develop/preview",),       # only a look at how it would turn out
+                topics="photos, inbox, settings")
+    add_shield(app, auth, fresh_api=False)      # pictures and lists say themselves how long they keep
+    # photos and films from the phone are larger than any other request; the upload door has its own limit
+    add_limits(app, max_mb=settings.max_upload_mb, trusted_proxies=settings.trusted_proxies, skip=("/dav",))
+    add_look(app)
     app.mount("/", StaticFiles(directory=STATIC, html=True), name="ui")
     return app

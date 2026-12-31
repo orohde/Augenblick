@@ -122,8 +122,13 @@ def page_keys(source: str) -> set[str]:
     return found
 
 
+# the shared menu of the settings (fundament/menu.js), as app.js words it
+MENU = {"← Zurück zu den Bildern", "Einstellungen", "Allgemein", "Mein Konto", "Benutzer (mehrere)", "KI", "Verbindungen",
+        "Sicherheit", "System", "Über"}
+
+
 def keys() -> list[str]:
-    return sorted(script_keys((STATIC / "app.js").read_text(encoding="utf-8"))
+    return sorted(MENU | script_keys((STATIC / "app.js").read_text(encoding="utf-8"))
                   | page_keys((STATIC / "index.html").read_text(encoding="utf-8")))
 
 

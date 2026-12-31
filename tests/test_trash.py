@@ -69,7 +69,7 @@ def test_gone_for_good_and_after_time(rw):
     with trash._connect() as db:
         db.execute("UPDATE trash SET ts = ?", (time.time() - 31 * 86400,))
     assert rw.put("/api/trash/settings", json={"days": 60}).json() == {"days": 60}
-    assert trash.purge(rw.app.state.prefs.load()["trash_days"]) == 0
+    assert trash.purge(rw.app.state.options.load()["trash_days"]) == 0
     assert rw.get("/api/trash").json()["days"] == 60
     assert trash.purge(30) == 1 and rw.get("/api/trash").json()["entries"] == []
     assert not list((rw.photos / "Familie" / FOLDER).iterdir())

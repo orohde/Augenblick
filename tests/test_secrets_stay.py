@@ -1,6 +1,6 @@
 """A stored key or token belongs to the address it was given for: changing the address never sends it on."""
-from augenblick.ai import AIService
-from augenblick.security import SecurityStore
+from fundament.ai import AIService
+from fundament.security import SecurityStore
 
 
 def test_the_ai_key_does_not_follow_a_new_address(tmp_path):

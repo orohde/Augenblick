@@ -15,6 +15,8 @@ import threading
 import time
 from pathlib import Path
 
+from fundament.files import DamagedFile, lock_for, read_json, write_json
+
 from .index import Index
 
 log = logging.getLogger("augenblick.trash")
@@ -42,7 +44,7 @@ class TrashError(Exception):
     pass
 
 
-class Prefs:
+class Options:
     """The few settings that belong to the installation, not to a person or a browser."""
 
     DEFAULTS = {"trash_days": 30, "sort_rules": [], "sort_modes": {}, "faces": [], "covers": {},
@@ -52,21 +54,26 @@ class Prefs:
 
     def __init__(self, path: Path):
         self.path = path
-        self._lock = threading.Lock()
+        self._lock = lock_for(path)
 
     def load(self) -> dict:
-        try:
-            stored = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            stored = {}
-        return {**self.DEFAULTS, **{k: v for k, v in stored.items() if k in self.DEFAULTS}}
+        """Damaged is not missing: with the defaults, 30 days would count again and empty the trash."""
+        stored = read_json(self.path) or {}
+        known = {k: v for k, v in stored.items() if k in self.DEFAULTS}
+        for key, value in known.items():
+            if type(value) is not type(self.DEFAULTS[key]) and not (key == "faces" and value is True):    # True: every area
+                raise DamagedFile(self.path, f"wrong value for {key}")
+        for key, parts in (("sort_rules", ("scope", "folder", "name")), ("covers", ("hash", "box"))):
+            found = known.get(key) or []
+            for one in found.values() if isinstance(found, dict) else found:
+                if not isinstance(one, dict) or any(part not in one for part in parts):
+                    raise DamagedFile(self.path, f"wrong value for {key}")
+        return {**self.DEFAULTS, **known}
 
     def save(self, **changes) -> dict:
         with self._lock:
             merged = {**self.load(), **changes}
-            temp = self.path.with_suffix(".tmp")
-            temp.write_text(json.dumps(merged, indent=1), encoding="utf-8")
-            temp.replace(self.path)
+            write_json(self.path, merged)
             return merged
 
 

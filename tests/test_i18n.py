@@ -8,10 +8,12 @@ from pathlib import Path
 
 import pytest
 
+from fundament.look import STATIC
+from fundament.prefs import LANGUAGES
+from fundament.security import TEXTS
+
 from augenblick.lang import MONTHS, PHOTO_TASK, WORDS, span
 from augenblick.memories import looks_back
-from augenblick.prefs import LANGUAGES
-from augenblick.security import TEXTS
 
 spec = importlib.util.spec_from_file_location("keys", Path(__file__).parents[1] / "tools" / "i18n" / "keys.py")
 keys = importlib.util.module_from_spec(spec)
@@ -45,6 +47,14 @@ def test_the_page_is_read_like_the_browser_reads_it():
                            '<script>var x = "Kein Text";</script>')
     assert found == {"Ein Hinweis", "Benutzer beliebig (z. B. <code>upload</code>)", "Vorne", "hinten", "fett", "Name",
                      "Dein Name"}
+
+
+def test_the_shared_menu_is_translated_too():
+    source = (STATIC / "menu.js").read_text(encoding="utf-8")
+    entries = source[source.index("const COMMON"):source.index("const ICONS")]
+    words = set(re.findall(r"\['\w+', '\w+', '([^']+)'", entries))
+    assert len(words) == 8 and words | {"← Zurück zu den Bildern", "Einstellungen"} == {
+        "Benutzer" if text == "Benutzer (mehrere)" else text for text in keys.MENU}
 
 
 def test_the_script_hands_its_texts_to_t():

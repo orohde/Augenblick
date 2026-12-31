@@ -1,6 +1,14 @@
 /* Augenblick! – web UI. Plain JavaScript, no build step. Texts: see i18n.js. */
 'use strict';
 
+/* The shared menu of the settings (fundament/menu.js) names its texts; here the German wording is the key. One word
+   means two things ("Benutzer": one person, several), and the way back says where it leads. */
+document.querySelectorAll('[data-settings-menu] [data-i18n]').forEach((node) => {
+  const name = node.dataset.i18n;
+  delete node.dataset.i18n;
+  if (name === 'set.users') node.dataset.i18n = 'Benutzer (mehrere)';
+  if (name === 'set.back') node.textContent = '← Zurück zu den Bildern';
+});
 applyI18n();          // the page is written in German; before anything else, put it into the chosen language
 
 const $ = (id) => document.getElementById(id);
@@ -37,6 +45,12 @@ async function api(path, options = {}) {
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`;
     try { detail = (await res.json()).detail || detail; } catch { /* keep */ }
+    if (Array.isArray(detail)) {       // a field the server does not take: say which one
+      const wrong = detail[0] || {};
+      detail = t('Das Feld „{0}“ wird so nicht angenommen: {1}',
+        [(wrong.loc || []).filter((part) => typeof part === 'string' && part !== 'body').pop() || '?', wrong.msg || '']);
+    }
+    if (detail && detail.code) detail = detail.code;       // a file of the app is damaged
     const err = new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
     err.status = res.status;
     throw err;
@@ -146,7 +160,7 @@ $('acc-lang').addEventListener('change', async () => {
   location.reload();
 });
 
-async function showLogin() {
+async function showLogin(trouble = '') {
   Live.stop();
   $('view-app').hidden = true;
   $('viewer').hidden = true;
@@ -158,12 +172,18 @@ async function showLogin() {
   $('login-oidc').hidden = !setup.provider;
   if (setup.provider) $('login-oidc-btn').textContent = t('Mit {0} anmelden', [setup.provider]);
   const reason = new URLSearchParams(location.search).get('oidc');
+  if (trouble) {
+    $('login-error').textContent = trouble;
+    $('login-error').hidden = false;
+  }
   if (reason) {
     history.replaceState(null, '', location.pathname + location.hash);
     const name = setup.provider || 'Pocket ID';
     const texts = {
       unreachable: t('{0} antwortet gerade nicht. Melde dich bitte hier mit Benutzer und Passwort an.', [name]),
       noaccount: t('Für dich gibt es hier noch kein Konto. Bitte wende dich an den Admin.', [name]),
+      confirm: t('Damit {0} mit deinem Konto verknüpft wird, melde dich bitte einmal mit Benutzer und Passwort an. Der Rest geht von allein.', [name]),
+      nopassword: t('Bei {0} hat es geklappt, aber dein Konto hier gehört noch nicht dazu und hat kein Passwort. Bitte lass dir vom Admin eines geben und versuche es dann noch einmal.', [name]),
       denied: t('Die Anmeldung bei {0} wurde abgebrochen.', [name]),
       expired: t('Die Anmeldung hat zu lange gedauert. Bitte noch einmal versuchen.', [name]),
       failed: t('Die Anmeldung über {0} hat nicht geklappt. Bitte noch einmal versuchen.', [name]),
@@ -195,7 +215,8 @@ $('login-form').addEventListener('submit', async (event) => {
       $('login-code').focus();
       return;
     }
-    error.textContent = err.status === 429 ? t('Zu viele Fehlversuche. Bitte später noch einmal.')
+    error.textContent = err.message === 'damaged file' ? explain(err.message)
+      : err.status === 429 ? t('Zu viele Fehlversuche. Bitte später noch einmal.')
       : err.message === 'invalid code' ? t('Der Code stimmt nicht.') : t('Anmeldung fehlgeschlagen.');
     error.hidden = false;
   }
@@ -238,7 +259,8 @@ function passwordRule(min) {
 }
 
 async function start() {
-  try { State.me = await api('me'); } catch { return; }
+  try { State.me = await api('me'); }
+  catch (err) { if (err.status === 503) showLogin(explain(err.message)); return; }
   passwordRule(State.me.min_password);
   // the language belongs to the account: chosen once, it is the same on every device
   if (typeof State.me.accent === 'string' && State.me.accent !== accent) applyAccent(State.me.accent);
@@ -731,7 +753,7 @@ async function setPin(path, on) {
   const pins = State.pins.filter((p) => p !== path);
   if (on) pins.push(path);
   try { State.pins = (await api('me/prefs', { method: 'PUT', body: JSON.stringify({ pins }) })).pins; }
-  catch (err) { window.alert(t('Das hat nicht geklappt: {0}', [err.message])); return; }
+  catch (err) { window.alert(t('Das hat nicht geklappt: {0}', [explain(err.message)])); return; }
   showPinButton();
 }
 function showPinButton() {
@@ -754,7 +776,7 @@ async function memoryAI(method) {
     const named = await api(`memories/${memory.id}/ai?areas=${encodeURIComponent(areaQuery())}`, { method });
     State.memories = State.memories.map((m) => (m.id === named.id ? named : m));
   } catch (err) {
-    window.alert(err.message.includes('monthly limit') ? t('Das Monatslimit für die KI ist erreicht.') : err.message.includes('disabled') ? t('Die KI ist dafür nicht eingeschaltet.') : t('Das hat nicht geklappt: {0}', [err.message]));
+    window.alert(err.message.includes('monthly limit') ? t('Das Monatslimit für die KI ist erreicht.') : err.message.includes('disabled') ? t('Die KI ist dafür nicht eingeschaltet.') : t('Das hat nicht geklappt: {0}', [explain(err.message)]));
   }
   for (const id of ['mem-ai', 'mem-unai']) $(id).disabled = false;
   reload(true);
@@ -1377,12 +1399,10 @@ async function loadPlaces() {
   if (!Places.map) {
     L.Icon.Default.imagePath = 'vendor/leaflet/images/';
     Places.map = L.map('places', { worldCopyJump: true }).setView([51.2, 10.4], 6);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>',
-    }).addTo(Places.map);
     Places.layer = L.layerGroup().addTo(Places.map);
     Places.map.on('moveend zoomend', drawPlaces);
   }
+  OsmMap.tiles(Places.map, State.me.osm_maps, t('Kartenbilder sind ausgeschaltet (Einstellungen, Sicherheit)'));
   Places.map.invalidateSize();
   const asked = query();
   let points;
@@ -2701,6 +2721,7 @@ async function loadSecurity() {
   $('sec-clear-token').hidden = !security.has_ntfy_token;
   $('sec-n-ext').checked = security.notify_external_login;
   $('sec-n-lock').checked = security.notify_lockout;
+  $('sec-maps').checked = State.me.osm_maps = security.osm_maps;
   $('sec-n-2fa').checked = security.notify_2fa_changes;
   $('oidc-on').checked = security.oidc_enabled;
   $('oidc-issuer').value = security.oidc_issuer;
@@ -2728,6 +2749,7 @@ async function saveSecurity(extra = {}) {
     ntfy_url: $('sec-url').value.trim(),
     notify_external_login: $('sec-n-ext').checked,
     notify_lockout: $('sec-n-lock').checked,
+    osm_maps: $('sec-maps').checked,
     notify_2fa_changes: $('sec-n-2fa').checked,
     oidc_enabled: $('oidc-on').checked,
     oidc_issuer: $('oidc-issuer').value.trim(),
@@ -3003,6 +3025,11 @@ function renderAsks() {
 }
 
 const PROBLEMS = [
+  ['damaged file', t('Eine Datei der App ist beschädigt. Sie wurde nicht verändert, Einzelheiten stehen im Protokoll.')],
+  ['an administrator needs a password', t('Bitte gib zuerst einem Administrator ein Passwort. Sonst käme nach dem Wechsel des Anbieters niemand mehr hinein.')],
+  ['monthly limit must be 0 or more', t('Das Monatslimit darf nicht negativ sein. 0 heißt: ohne Limit.')],
+  ['server address must start with', t('Die Server-Adresse muss mit http:// oder https:// beginnen.')],
+  ['API key belongs to another', t('Der API-Schlüssel gehört zu einem anderen Anbieter oder einer anderen Adresse. Bitte trag ihn für diesen Anbieter noch einmal ein.')],
   ["provider address must start with https://", t('Die Adresse des Anbieters muss mit https:// beginnen.')],
   ["provider address, client ID and secret are needed first", t('Zum Einschalten braucht es Adresse, Client-ID und Secret.')],
   ["provider unreachable", t('Der Anbieter antwortet nicht.')],
@@ -3257,11 +3284,10 @@ function pickPlace(start) {
   if (!Atlas.map) {
     L.Icon.Default.imagePath = 'vendor/leaflet/images/';
     Atlas.map = L.map('map', { worldCopyJump: true });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>',
-    }).addTo(Atlas.map);
     Atlas.map.on('click', (event) => setSpot(event.latlng.lat, event.latlng.lng, false));
   }
+  OsmMap.tiles(Atlas.map, State.me.osm_maps, t('Kartenbilder sind ausgeschaltet (Einstellungen, Sicherheit)'));
+  $('map-search').hidden = $('map-from').hidden = !State.me.osm_maps;       // the search asks OpenStreetMap as well
   if (Atlas.pin) { Atlas.pin.remove(); Atlas.pin = null; }
   Atlas.spot = null;
   $('map-ok').disabled = true;
@@ -3294,7 +3320,7 @@ $('map-search').addEventListener('submit', async (event) => {
   let hits;
   try {
     const res = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=de&q=' + encodeURIComponent(q),
-      { credentials: 'omit', referrerPolicy: 'no-referrer' });
+      { credentials: 'omit', referrerPolicy: 'strict-origin' });
     if (!res.ok) throw new Error(res.status);
     hits = await res.json();
   } catch { box.replaceChildren(el('span', { class: 'field-hint' }, t('Die Ortssuche ist gerade nicht erreichbar.'))); return; }
@@ -4221,7 +4247,8 @@ $('ai-test').addEventListener('click', async () => {
   try {
     await saveAI();
     const answer = await api('ai/test', { method: 'POST' });
-    message($('ai-msg'), t('Die KI antwortet: „{0}“ ({1}, {2} s{3}).', [answer.answer, answer.model, answer.seconds.toLocaleString(LOCALE), cents(answer.cost)]));
+    if (!answer.ok) { message($('ai-msg'), explain(answer.error), true); return; }
+    message($('ai-msg'), t('Die KI antwortet: „{0}“ ({1}, {2} s{3}).', [answer.text, answer.model, answer.seconds.toLocaleString(LOCALE), cents(answer.cost)]));
   } catch (err) { message($('ai-msg'), explain(err.message), true); }
 });
 
@@ -5279,4 +5306,5 @@ async function pollStatus() {
 }
 
 applyTheme();
-start();
+// back from the sign-in provider, waiting for the password: also for somebody signed in already
+if (new URLSearchParams(location.search).get('oidc') === 'confirm') showLogin(); else start();

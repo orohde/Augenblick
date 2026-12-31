@@ -16,9 +16,10 @@ COPY src/augenblick/geo.py /tmp/geo.py
 RUN python /tmp/geo.py fetch /opt/augenblick/geo ${GEO_LANG} && rm /tmp/geo.py
 
 COPY pyproject.toml VERSION README.md LICENSE ./
+COPY pakete/ pakete/
 COPY src/ src/
 COPY VERSION src/augenblick/VERSION
-RUN pip install --no-cache-dir . && rm -rf src build
+RUN pip install --no-cache-dir ./pakete/*.whl . && rm -rf src build pakete
 
 # the two small networks that find and compare faces (OpenCV Zoo: YuNet, MIT; SFace, Apache 2.0),
 # checked against their hashes – at run time nothing is fetched from outside

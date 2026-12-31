@@ -49,12 +49,12 @@ def test_decisions_stand_beside_the_photos_and_come_back(crowd, tmp_path):
     again = create_app(Settings(photos=crowd.photos, data=tmp_path / "neu", readonly=False), background=False)
     again.state.index.scan()
     again.state.people.engine = FakeEngine()
-    again.state.prefs.save(faces=["Familie", "Greta"])
+    again.state.options.save(faces=["Familie", "Greta"])
     again.state.people.search()
     fresh = browser(again)
     assert fresh.post("/api/setup", json={"username": "oliver", "password": PASSWORD}).status_code == 201
     assert fresh.get("/api/faces/ignored").json()["total"] == 1
-    assert fresh.get("/api/people").json()[0]["face"] is not None and again.state.prefs.load()["covers"]["Oma"]
+    assert fresh.get("/api/people").json()[0]["face"] is not None and again.state.options.load()["covers"]["Oma"]
     again.state.decisions.write()
     assert stored()["ki_gesicht"]
 
@@ -80,7 +80,7 @@ def test_decisions_go_round_with_the_picture(rw, degrees):
     app.state.people.ignore({"hash": old, "x": BLOCK[0], "y": BLOCK[1], "w": BLOCK[2], "h": BLOCK[3]}, "oliver")
     app.state.people.judge([{"hash": old, "stored": BLOCK}], [False])
     app.state.dupes.keep_apart([old, other], "oliver")
-    app.state.prefs.save(covers={"Oma": {"hash": old, "box": list(BLOCK)}})
+    app.state.options.save(covers={"Oma": {"hash": old, "box": list(BLOCK)}})
 
     def state():
         db = sqlite3.connect(app.state.settings.ignored_path)
@@ -94,7 +94,7 @@ def test_decisions_go_round_with_the_picture(rw, degrees):
             apart = db.execute("SELECT a, b FROM apart").fetchall()
         finally:
             db.close()
-        return ignored, judged, apart, app.state.prefs.load()["covers"]["Oma"]
+        return ignored, judged, apart, app.state.options.load()["covers"]["Oma"]
 
     before = state()
     body = rw.post(f"/api/photos/{key_of(rw, 'block.jpg')}/rotate", json={"degrees": degrees}).json()

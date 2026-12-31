@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 import pytest
 
-from augenblick.security import LoginGuard
+from fundament.security import LoginGuard
 
 
 @pytest.fixture

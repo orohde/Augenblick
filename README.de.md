@@ -110,6 +110,10 @@ AUGENBLICK_PHOTOS=/tmp/augenblick-demo/fotos AUGENBLICK_DATA=/tmp/augenblick-dem
   wieder her – solange das Bild seither nicht noch einmal geändert wurde.
 - **Ort auf der Karte.** Klick oder Ortssuche setzt die Koordinaten. Kartenbilder und Suche kommen direkt von
   OpenStreetMap – dein Browser fragt dort an, sobald du die Karte öffnest; sonst geht nichts nach außen.
+  OpenStreetMap sieht dann deine IP-Adresse, den Kartenausschnitt und die Adresse deines Augenblick!. Diese Angabe ist
+  dort Pflicht, ohne sie kommt „Access blocked“ statt der Karte. Andere Seiten erfahren die Adresse nicht. Möchtest du
+  dort gar nicht anfragen, schalte **Einstellungen → Sicherheit → Karten von OpenStreetMap laden** aus: Die Fotos
+  behalten ihre Orte, nur Kartenhintergrund und Ortssuche fehlen.
 - **Ortsnamen.** Aus den Koordinaten wird der nächste Ort mit Bundesland und Land – auf diesem Rechner, aus der
   Ortsliste von GeoNames, die das Image mitbringt; dafür geht nichts nach außen. Die Namen stehen nur im Index
   (kein Bild wird dafür geschrieben), erscheinen in der Einzelansicht, in der Suche und als Filter.
@@ -134,7 +138,8 @@ AUGENBLICK_PHOTOS=/tmp/augenblick-demo/fotos AUGENBLICK_DATA=/tmp/augenblick-dem
   gespeichert wird nur ein Fingerabdruck, der Schlüssel selbst wird einmal beim Anlegen gezeigt.
 - **Anmeldung über Pocket ID** (oder einen anderen OpenID-Connect-Anbieter), eingerichtet unter *Einstellungen →
   Sicherheit*: Adresse, Client-ID und Secret eintragen und die dort angezeigte Rücksprungadresse beim Anbieter
-  hinterlegen. Ein Konto mit gleichem Benutzernamen wird verknüpft; Unbekannte bekommen ein einfaches Konto ohne
+  hinterlegen. Ein Konto mit gleichem Benutzernamen wird verknüpft, das eines Administrators oder eines schon
+  anderswo verknüpften erst, nachdem hier dessen Passwort eingegeben wurde. Unbekannte bekommen ein einfaches Konto ohne
   Bereiche oder – abschaltbar – gar keins. Benutzer und Passwort gehen immer weiter, auch wenn der Anbieter ausfällt.
 - **Zugang für KI-Assistenten (MCP).** Der Endpunkt `/api/mcp` spricht das Model Context Protocol (Streamable
   HTTP) und nimmt denselben Schlüssel wie die REST-API als `Authorization: Bearer <Schlüssel>`. Er ist bei einer
@@ -182,6 +187,8 @@ AUGENBLICK_PHOTOS=/tmp/augenblick-demo/fotos AUGENBLICK_DATA=/tmp/augenblick-dem
 - **Die Datenbank ist nur ein Index.** Eine kleine SQLite-Datei, die sich jederzeit aus den Fotos neu aufbauen lässt.
 - **Verlustfrei, wo es geht.** Drehen ohne Neukodierung; jede Änderung steht im Journal und lässt sich zurücknehmen.
 - **Ein Container.** Python, FastAPI, keine weiteren Dienste nötig.
+- **Gemeinsamer Unterbau.** Was Augenblick! mit seinen Schwestern gemeinsam hat (Konten, Anmeldung, API-Schlüssel,
+  Einstellungen), kommt als Paket [Fundament](https://github.com/orohde/Fundament) und liegt in `pakete/`.
 
 ## Entwicklung
 
